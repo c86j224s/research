@@ -116,6 +116,7 @@
       max-width:100%; border:1px solid #a9a59b; border-radius:6px; background:#fff;
       padding:9px 10px; color:var(--ink); font:800 14px "Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",system-ui,sans-serif;
     }
+    a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,section:focus-visible{outline:3px solid var(--vermilion); outline-offset:2px}
     input[type="range"]{padding:0; accent-color:var(--vermilion)}
     input[type="checkbox"]{width:18px; height:18px; accent-color:var(--moss)}
     .check-control{display:flex; align-items:center; gap:9px}
@@ -142,6 +143,22 @@
     .actions{display:flex; flex-wrap:wrap; gap:8px; align-items:center}
     .sources-inline{display:flex; gap:8px; flex-wrap:wrap; font-size:13px; font-weight:900}
     .empty{display:none; text-align:center; border:1px dashed #aaa397; border-radius:var(--radius); padding:26px; color:var(--muted); font-weight:900; background:#fff}
+    .inventory-kpis{display:grid; grid-template-columns:repeat(4,1fr); gap:10px; margin-bottom:12px}
+    .inventory-kpi{border:1px solid var(--line); border-radius:var(--radius); background:#fff; padding:13px}
+    .inventory-kpi small{display:block; color:var(--muted); font-weight:900}
+    .inventory-kpi b{display:block; margin-top:3px; font-size:23px; color:var(--charcoal)}
+    .inventory-list{display:grid; gap:10px}
+    .inventory-row{
+      display:grid; grid-template-columns:1.05fr .68fr .7fr .7fr 1.3fr auto;
+      gap:12px; align-items:start; border:1px solid var(--line); border-radius:var(--radius);
+      background:#fff; padding:12px; min-width:0;
+    }
+    .inventory-row h3{margin:0; font-size:17px; line-height:1.25}
+    .inventory-row h3 span{display:block; color:var(--muted); font-size:13px; font-weight:800; word-break:keep-all}
+    .inventory-cell{min-width:0; font-size:13px; font-weight:800}
+    .inventory-cell small{display:block; color:var(--muted); font-weight:900}
+    .inventory-total{font-size:19px; color:var(--indigo); font-weight:900; white-space:nowrap}
+    .inventory-summary{border-top:1px solid var(--line); padding-top:8px; font-size:13px; font-weight:800; color:#34312c}
     .tray{
       display:none; position:fixed; left:0; right:0; bottom:0; z-index:18; border:1px solid #c8c1b5; border-radius:var(--radius) var(--radius) 0 0;
       background:rgba(25,27,28,.96); color:#fff; box-shadow:0 -14px 38px rgba(0,0,0,.18); padding:12px;
@@ -165,10 +182,10 @@
     @media (max-width:960px){
       h1{font-size:42px}.hero{min-height:92vh}.hero-inner{padding-bottom:28px}
       .summary-band{grid-template-columns:repeat(2,1fr)}
-      .editorial,.method-grid{grid-template-columns:1fr}.controls,.weights{grid-template-columns:repeat(2,1fr)}.grid{grid-template-columns:1fr}.section-head{display:block}.section-head p{text-align:left; margin-top:7px}.source-list{columns:1}
+      .editorial,.method-grid{grid-template-columns:1fr}.controls,.weights,.inventory-kpis{grid-template-columns:repeat(2,1fr)}.grid{grid-template-columns:1fr}.inventory-row{grid-template-columns:1fr 1fr}.section-head{display:block}.section-head p{text-align:left; margin-top:7px}.source-list{columns:1}
     }
     @media (max-width:560px){
-      .hero{min-height:0}.hero-inner{padding-top:100px}.summary-band{grid-template-columns:1fr}.controls,.weights{grid-template-columns:1fr}
+      .hero{min-height:0}.hero-inner{padding-top:100px}.summary-band{grid-template-columns:1fr}.controls,.weights,.inventory-kpis,.inventory-row{grid-template-columns:1fr}
       h1{font-size:34px}.lead{font-size:16px}.card-head{display:block}.price{margin-top:5px}.meta{grid-template-columns:1fr}
     }
     @media print{nav,.tray,.controls,.weights,.presetbar,.actions{display:none}.hero{min-height:auto}.wrap{padding-top:30px}.panel,.card{box-shadow:none}.grid{grid-template-columns:repeat(2,1fr)}}
@@ -182,11 +199,11 @@
         <span class="pill">도고온천 료칸 선택</span>
         <span class="pill">2026-11-05 → 2026-11-06</span>
         <span class="pill">성인 2명 · 1실</span>
-        <span class="pill">증거시각 2026-08-01 20:34 KST</span>
+        <span class="pill">증거시각 2026-08-01 21:27 KST</span>
       </div>
       <h1>석식과 조식을 포기하지 않는 도고온천 숙소 판단표</h1>
-      <p class="lead">Travelko 날짜 가격 신호, 공식 숙소 정보, 평점 표본 강도를 분리해 20개 숙소를 비교합니다. 일본식 이름은 원문 표기를 함께 유지했습니다.</p>
-      <p class="hero-caveat">중요: 가격이 있어도 “2026년 11월 5일 2명 1박 세금 포함 최저가 신호”일 뿐, 해당 날짜의 석식+조식/가이세키 재고가 증명된 것은 아닙니다. 공개 증거상 정확한 목표일과 2식 재고가 동시에 확인된 숙소는 없습니다.</p>
+      <p class="lead">Travelko 최저가 신호, 공식 숙소 정보, 평점 표본, 새로 확인한 정확일 조석식 인벤토리를 분리해 20개 숙소를 비교합니다.</p>
+      <p class="hero-caveat">중요: Travelko 가격은 최저가 신호이고, 정확일 2식 총액은 별도 인벤토리 스냅샷입니다. 2026-11-05 기준 18곳은 2식 행이 확인되며, 13곳은 가이세키(채널 충돌 1곳 포함), 4곳은 뷔페, 1곳은 이탈리안입니다. 재고와 가격은 변동되므로 예약 전 재확인이 필요합니다.</p>
     </div>
     <div class="summary-band" id="kpis"></div>
     <div class="credit">사진: Wikimedia Commons, Dogo Onsen · <span aria-label="도고온천 본관 배경 이미지">Dōgo Onsen.jpg</span></div>
@@ -195,6 +212,7 @@
   <nav aria-label="섹션 이동">
     <a href="#summary">요약</a>
     <a href="#controls">필터·가중치</a>
+    <a href="#inventory">11월 5일 남은 방</a>
     <a href="#properties">20개 숙소</a>
     <a href="#compare">비교표</a>
     <a href="#method">방법론</a>
@@ -274,6 +292,50 @@
       </div>
     </section>
 
+    <section id="inventory">
+      <div class="section-head">
+        <h2>11월 5일 남은 방·가이세키</h2>
+        <p>2026-08-01 21:27 KST 스냅샷입니다. 남은 방 수는 대표 플랜+객실 조합 기준이며, 호텔 전체 재고가 아닙니다.</p>
+      </div>
+      <div class="panel">
+        <div class="inventory-kpis" id="inventoryKpis"></div>
+        <div class="callout">조회 조건: check-in 2026-11-05, checkout 2026-11-06, 성인 2명, 1실. 정확일 2식 행은 18곳, Jalan 플랜 없음은 2곳입니다. 미표시는 예약 가능한 행은 확인됐지만 남은 객실 수가 표시되지 않은 경우이고, 플랜 없음은 해당 채널 결과일 뿐 모든 채널 매진 증거가 아닙니다.</div>
+        <div class="controls" aria-label="정확일 인벤토리 필터">
+          <label class="control">인벤토리 검색
+            <input id="invSearch" type="search" placeholder="예: 가이세키, Jalan, 스위트" autocomplete="off" />
+          </label>
+          <label class="control">식사 분류
+            <select id="invMealClass">
+              <option value="all">전체</option>
+              <option value="kaiseki">가이세키</option>
+              <option value="buffet">뷔페</option>
+              <option value="italian">Italian</option>
+            </select>
+          </label>
+          <label class="control">인벤토리 상태
+            <select id="invStatus">
+              <option value="all">전체</option>
+              <option value="exact">정확일 2식 확인</option>
+              <option value="channelConflict">채널 충돌</option>
+              <option value="noPlan">Jalan 플랜 없음</option>
+            </select>
+          </label>
+          <label class="control">인벤토리 정렬
+            <select id="invSort">
+              <option value="recommended">추천점수</option>
+              <option value="totalLow">정확 2식 총액 낮은순</option>
+              <option value="totalHigh">정확 2식 총액 높은순</option>
+              <option value="remainingFewest">남은 방 적은순</option>
+            </select>
+          </label>
+          <button class="primary" id="invReset" type="button">인벤토리 초기화</button>
+        </div>
+        <div class="empty" id="invEmpty">조건에 맞는 정확일 인벤토리가 없습니다. 필터를 초기화해 보세요.</div>
+        <div class="inventory-list" id="inventoryRows"></div>
+        <div class="sr-live" id="inventoryLive" aria-live="polite" aria-atomic="true">인벤토리 20개 표시</div>
+      </div>
+    </section>
+
     <section id="properties">
       <div class="section-head">
         <h2>숙소 후보 20곳</h2>
@@ -290,7 +352,7 @@
       </div>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>숙소</th><th>상태</th><th>가격 신호</th><th>평점</th><th>식사</th><th>전용탕</th><th>위치</th><th>주의</th></tr></thead>
+          <thead><tr><th>숙소</th><th>상태</th><th>Travelko 가격 신호</th><th>정확일 2식</th><th>평점</th><th>식사</th><th>전용탕</th><th>위치</th><th>주의</th></tr></thead>
           <tbody id="compareRows"></tbody>
         </table>
       </div>
@@ -304,8 +366,9 @@
       <div class="method-grid">
         <div class="method-box">
           <h3>가격·재고 해석</h3>
-          <p>비어 있지 않은 가격은 Travelko의 2026-11-05, 성인 2명, 1실, 1박, 세금 포함 최저가격 신호입니다. 그러나 조석식/가이세키 플랜 재고가 같은 날짜에 확인되었다는 뜻은 아닙니다.</p>
-          <p>noInventory는 목표일 Travelko 가격이 없다는 뜻입니다. 앞뒤 날짜 가격이 있어도 목표일 전체 만실로 단정하지 않습니다.</p>
+          <p>비어 있지 않은 Travelko 가격은 2026-11-05, 성인 2명, 1실, 1박, 세금 포함 최저가격 신호입니다. 정확일 2식 총액은 2026-08-01 21:27 KST에 별도로 확인한 대표 조석식 행입니다.</p>
+          <p>정확일 2식 행은 18곳이며, 13곳은 가이세키(야마토야 혼텐 채널 충돌 1곳 포함), 4곳은 뷔페, 1곳은 이탈리안입니다. 남은 N실은 대표 플랜+객실 조합의 표시 수량이지 호텔 전체 재고가 아닙니다.</p>
+          <p>미표시는 예약 가능한 행은 확인됐지만 수량이 표시되지 않은 경우입니다. Jalan 플랜 없음은 해당 채널 결과일 뿐 모든 채널 매진 증거가 아니며, 재고와 가격은 예약 전 재확인이 필요합니다.</p>
         </div>
         <div class="method-box">
           <h3>리뷰 방법론</h3>
@@ -323,7 +386,7 @@
       </div>
       <div class="panel">
         <ol class="source-list" id="sourceList"></ol>
-        <p class="fine">외부 링크는 모두 새 창, no-referrer로 열립니다. 증거시각: 2026-08-01 20:34 KST.</p>
+        <p class="fine">외부 링크는 모두 새 창, no-referrer로 열립니다. 인벤토리 증거시각: 2026-08-01 21:27 KST.</p>
       </div>
     </section>
   </main>
@@ -339,26 +402,26 @@
 
   <script>
     const properties = [
-      {id:"dogokan", ko:"도고칸", jp:"道後舘", price:40600, rating:4.8, reviews:29, type:"traditional", tradition:9, meal:9, privateBath:7, location:8, value:8, distance:"5분", mealText:"상급 가이세키·객실식 선택", status:"available", note:"공식 엔진 서버 혼잡, OTA 날짜 가격 있음", sources:["https://www.dogokan.co.jp/","https://www.tour.ne.jp/j_hotel/5226/"]},
-      {id:"funaya", ko:"후나야", jp:"ふなや", price:51480, rating:4.8, reviews:39, type:"luxury", tradition:10, meal:10, privateBath:6, location:10, value:7, distance:"중심부", mealText:"세토우치 가이세키·객실식 플랜", status:"available", note:"에도시대 창업 노포", sources:["https://www.dogo-funaya.co.jp/","https://www.tour.ne.jp/j_hotel/5265/"]},
-      {id:"yachiyo", ko:"도고온천 야치요", jp:"道後温泉 八千代", price:50254, rating:4.7, reviews:36, type:"luxury", tradition:9, meal:9, privateBath:10, location:8, value:7, distance:"약 5분", mealText:"채색 가이세키·객실식", status:"available", note:"전 객실 온천 노천탕·별도 식사실", sources:["https://www.e-yachiyo.co.jp/","https://www.tour.ne.jp/j_hotel/5272/"]},
-      {id:"yamatoyabesso", ko:"야마토야 벳소", jp:"大和屋別荘", price:43960, rating:4.7, reviews:18, type:"luxury", tradition:10, meal:10, privateBath:8, location:9, value:6, distance:"약 3분", mealText:"정통 가이세키", status:"available", note:"최저가 신호와 실제 2식 고급 플랜 가격 차이 큼", sources:["https://yamatoyabesso.com/","https://www.tour.ne.jp/j_hotel/5252/"]},
-      {id:"umenoya", ko:"료테이 우메노야", jp:"旅亭 うめ乃や", price:54000, rating:4.8, reviews:1, type:"luxury", tradition:10, meal:9, privateBath:7, location:8, value:6, distance:"5~8분", mealText:"계절 회석", status:"available", note:"6실 소형 료칸, 평점 표본 1건", sources:["https://dogo-umenoya.jp/","https://www.tour.ne.jp/j_hotel/30827/"]},
-      {id:"taniya", ko:"아타타카이야도 타니야", jp:"あたたかい宿 谷屋", price:41000, rating:4.7, reviews:1, type:"traditional", tradition:9, meal:9, privateBath:9, location:9, value:8, distance:"약 3분", mealText:"지역 식재료 창작 일본식", status:"available", note:"6실·대절탕 3개, 평점 표본 1건", sources:["https://www.taniya.jp/","https://www.tour.ne.jp/j_hotel/25482/"]},
-      {id:"dogomiyu", ko:"도고 미유", jp:"道後御湯", price:63900, rating:4.9, reviews:1, type:"luxury", tradition:7, meal:9, privateBath:10, location:8, value:5, distance:"약 5분", mealText:"미유 가이세키·조석식 플랜 존재", status:"available", note:"전 객실 노천탕, 현대식 럭셔리, 평점 표본 1건", sources:["https://www.dogomiyu.jp/","https://www.tour.ne.jp/j_hotel/5257/"]},
-      {id:"sachiya", ko:"유노야도 사치야", jp:"道後 湯の宿 さち家", price:30184, rating:4.7, reviews:1, type:"traditional", tradition:9, meal:8, privateBath:7, location:10, value:9, distance:"본관 약 1분", mealText:"창작 회석·우와지마식 도미밥 조식", status:"available", note:"8실·원천가케나가시, 2식 목표일 결합 미확인", sources:["https://dogo-sachiya.com/","https://www.tour.ne.jp/j_hotel/7297/"]},
-      {id:"tokiwaso", ko:"료칸 도키와소", jp:"旅館 常磐荘", price:29700, rating:4.7, reviews:1, type:"traditional", tradition:10, meal:8, privateBath:7, location:10, value:9, distance:"본관 약 1분", mealText:"생선 중심 식사·석식 플랜 존재", status:"available", note:"4실 초소형, 목표일 2식 결합 미확인", sources:["https://dogo-tokiwasou.com/","https://www.tour.ne.jp/j_hotel/25614/"]},
-      {id:"chaharu", ko:"차하루", jp:"茶玻瑠", price:56440, rating:4.1, reviews:27, type:"hybrid", tradition:5, meal:7, privateBath:5, location:10, value:5, distance:"본관 인접", mealText:"모던 가이세키 또는 뷔페", status:"planConflict", note:"특정 공식 조석식 플랜 매진, 숙소 OTA 가격은 있음", sources:["https://www.chaharu.com/","https://www.tour.ne.jp/j_hotel/5247/"]},
-      {id:"yumekura", ko:"차하루 별관 도고 유메쿠라", jp:"CHAHARU離れ 道後夢蔵", price:40732, rating:4.4, reviews:14, type:"hybrid", tradition:7, meal:7, privateBath:9, location:10, value:7, distance:"본관 약 1분", mealText:"차하루 연계 가이세키/뷔페", status:"available", note:"7실·전 객실 원천 실내탕", sources:["https://www.chaharu.com/yumekura/","https://www.tour.ne.jp/j_hotel/25994/"]},
-      {id:"yamatoyahonten", ko:"야마토야 혼텐", jp:"大和屋本店", price:39600, rating:4.7, reviews:40, type:"traditional", tradition:8, meal:8, privateBath:5, location:10, value:8, distance:"본관 바로 옆", mealText:"가이세키·조식 뷔페", status:"channelConflict", note:"공식 예약 화면 공실 0, OTA 날짜 가격 있음", sources:["https://www.yamatoyahonten.com/ja/","https://www.tour.ne.jp/j_hotel/123/"]},
-      {id:"hagakure", ko:"야마노테 벳테이 하가쿠레", jp:"山の手別邸 葉隠れ", price:70072, rating:4.6, reviews:1, type:"luxury", tradition:6, meal:8, privateBath:10, location:8, value:3, distance:"약 5분", mealText:"에히메 창작 가이세키", status:"available", note:"독채 7동·히노키 온천탕, 평점 표본 1건", sources:["https://www.dogo-yamanote.com/garden/hagakure/","https://www.tour.ne.jp/j_hotel/64747/"]},
-      {id:"dogoprince", ko:"도고 프린스 호텔", jp:"道後プリンスホテル", price:29700, rating:4.4, reviews:21, type:"hybrid", tradition:5, meal:7, privateBath:6, location:5, value:8, distance:"중심부에서 다소 거리", mealText:"기본·특선 회석", status:"available", note:"대형 테마형 온천호텔", sources:["https://www.dogoprince.co.jp/","https://www.tour.ne.jp/j_hotel/5249/"]},
-      {id:"dogogrand", ko:"도고 그랜드 호텔", jp:"道後グランドホテル", price:35200, rating:4.2, reviews:3, type:"hybrid", tradition:6, meal:7, privateBath:4, location:8, value:8, distance:"약 4~5분", mealText:"일본식 가이세키·객실식 없음", status:"available", note:"중급 료칸호텔", sources:["https://www.dogogrand.co.jp/","https://www.tour.ne.jp/j_hotel/5231/"]},
-      {id:"hanayuzuki", ko:"하나유즈키", jp:"花ゆづき", price:28028, rating:3.3, reviews:1, type:"hybrid", tradition:5, meal:7, privateBath:5, location:10, value:9, distance:"본관 약 1분", mealText:"에히메 와규·회석형 식사", status:"available", note:"실용적 료칸호텔, 평점 표본 1건", sources:["https://www.hotel-hanayuzuki.jp/","https://www.tour.ne.jp/j_hotel/5240/"]},
-      {id:"kowakuen", ko:"호텔 고와쿠엔 하루카", jp:"ホテル古湧園 遥", price:24960, rating:4.8, reviews:47, type:"hotel", tradition:3, meal:5, privateBath:4, location:10, value:9, distance:"본관 약 1분", mealText:"뷔페 중심·회석 선택", status:"available", note:"현대식 호텔, 료칸 체험성 낮음", sources:["https://www.kowakuen.com/","https://www.tour.ne.jp/j_hotel/5230/"]},
-      {id:"nigitatsu", ko:"니기타쓰 회관", jp:"道後温泉 にぎたつ会館", price:22340, rating:3.5, reviews:1, type:"hotel", tradition:3, meal:5, privateBath:3, location:8, value:10, distance:"약 5분", mealText:"레스토랑 석식·조식 뷔페", status:"available", note:"공제회형 숙소, 평점 표본 1건", sources:["https://nigitatsu.jp/","https://www.tour.ne.jp/j_hotel/5286/"]},
-      {id:"auberge", ko:"오베르주 도고", jp:"オーベルジュ道後", price:21600, rating:3.9, reviews:1, type:"hotel", tradition:2, meal:6, privateBath:3, location:10, value:10, distance:"역 약 1분·본관 2~3분", mealText:"이탈리아 코스·일식 조식", status:"available", note:"료칸보다 오베르주 호텔", sources:["https://www.auberge-dogo.com/","https://www.tour.ne.jp/j_hotel/32126/"]},
-      {id:"tsubakikan", ko:"호텔 쓰바키칸", jp:"ホテル椿館", price:null, rating:4.5, reviews:1, type:"hybrid", tradition:6, meal:7, privateBath:4, location:8, value:0, distance:"도고 중심", mealText:"뷔페/회석 플랜", status:"noInventory", note:"Travelko 11/5 가격 없음, 11/4·11/6 가격 있음; 전체 만실 단정 금지", sources:["https://www.tsubakikan.co.jp/","https://www.tour.ne.jp/j_hotel/5275/"]}
+      {id:"dogokan", ko:"도고칸", jp:"道後舘", price:40600, rating:4.8, reviews:29, type:"traditional", tradition:9, meal:9, privateBath:7, location:8, value:8, distance:"5분", mealText:"상급 가이세키·객실식 선택", status:"available", note:"공식 HPD에서 정확일 2식과 대표 객실 3실 확인", sources:["https://www.dogokan.co.jp/","https://www.tour.ne.jp/j_hotel/5226/"], inventory:{status:"exact", mealClass:"kaiseki", total:89100, remaining:3, remainingText:"3실", channel:"공식 HPD", room:"와모던 트윈(금연)", plan:"기념일 특전 포함 가이세키 플랜", url:"https://www.hpdsp.net/dogokan/hw/hwp3100/hww3101.do?yadNo=332766&stayYear=2026&stayMonth=11&stayDay=5&stayCount=1&roomCount=1&adultNum=2&roomCrack=200000"}},
+      {id:"funaya", ko:"후나야", jp:"ふなや", price:51480, rating:4.8, reviews:39, type:"luxury", tradition:10, meal:10, privateBath:6, location:10, value:7, distance:"중심부", mealText:"세토우치 가이세키·객실식 플랜", status:"available", note:"에도시대 창업 노포", sources:["https://www.dogo-funaya.co.jp/","https://www.tour.ne.jp/j_hotel/5265/"], inventory:{status:"exact", mealClass:"kaiseki", total:72512, remaining:null, remainingText:"미표시", channel:"Jalan", room:"조건에 맞는 화실 또는 베드 포함 화실", plan:"창업 390여 년, 제철 세토우치 가이세키 객실식", url:"https://www.jalan.net/yad356524/plan/?stayYear=2026&stayMonth=11&stayDay=5&stayCount=1&roomCount=1&adultNum=2&dateUndecided=0"}},
+      {id:"yachiyo", ko:"도고온천 야치요", jp:"道後温泉 八千代", price:50254, rating:4.7, reviews:36, type:"luxury", tradition:9, meal:9, privateBath:10, location:8, value:7, distance:"약 5분", mealText:"채색 가이세키·객실식", status:"available", note:"전 객실 온천 노천탕·별도 식사실", sources:["https://www.e-yachiyo.co.jp/","https://www.tour.ne.jp/j_hotel/5272/"], inventory:{status:"exact", mealClass:"kaiseki", total:101200, remaining:1, remainingText:"1실", channel:"Jalan", room:"최상층 노천탕 객실 55.8㎡", plan:"노천탕 객실·객실식·제철 세토우치 가이세키", url:"https://www.jalan.net/yad325976/plan/?stayYear=2026&stayMonth=11&stayDay=5&stayCount=1&roomCount=1&adultNum=2&dateUndecided=0"}},
+      {id:"yamatoyabesso", ko:"야마토야 벳소", jp:"大和屋別荘", price:43960, rating:4.7, reviews:18, type:"luxury", tradition:10, meal:10, privateBath:8, location:9, value:6, distance:"약 3분", mealText:"정통 가이세키", status:"available", note:"최저가 신호와 실제 2식 고급 플랜 가격 차이 큼", sources:["https://yamatoyabesso.com/","https://www.tour.ne.jp/j_hotel/5252/"], inventory:{status:"exact", mealClass:"kaiseki", total:125000, remaining:1, remainingText:"1실", channel:"Jalan", room:"노천탕 화실 12.5조+6조", plan:"이요규 스테이크 미식 가이세키, 조석식 객실식", url:"https://www.jalan.net/yad386998/plan/?stayYear=2026&stayMonth=11&stayDay=5&stayCount=1&roomCount=1&adultNum=2&dateUndecided=0"}},
+      {id:"umenoya", ko:"료테이 우메노야", jp:"旅亭 うめ乃や", price:54000, rating:4.8, reviews:1, type:"luxury", tradition:10, meal:9, privateBath:7, location:8, value:6, distance:"5~8분", mealText:"계절 회석", status:"available", note:"6실 소형 료칸, 평점 표본 1건", sources:["https://dogo-umenoya.jp/","https://www.tour.ne.jp/j_hotel/30827/"], inventory:{status:"exact", mealClass:"kaiseki", total:168000, remaining:1, remainingText:"1실", channel:"Jalan", room:"와비스케, 욕실 2개 포함 메조넷", plan:"하루 7팀 한정 에히메 제철 가이세키 2식", url:"https://www.jalan.net/yad359578/plan/?stayYear=2026&stayMonth=11&stayDay=5&stayCount=1&roomCount=1&adultNum=2&dateUndecided=0"}},
+      {id:"taniya", ko:"아타타카이야도 타니야", jp:"あたたかい宿 谷屋", price:41000, rating:4.7, reviews:1, type:"traditional", tradition:9, meal:9, privateBath:9, location:9, value:8, distance:"약 3분", mealText:"지역 식재료 창작 일본식", status:"available", note:"6실·대절탕 3개, 평점 표본 1건", sources:["https://www.taniya.jp/","https://www.tour.ne.jp/j_hotel/25482/"], inventory:{status:"exact", mealClass:"kaiseki", total:69600, remaining:1, remainingText:"1실", channel:"Jalan", room:"하츠네 별채, 천연온천 포함", plan:"60일 조기예약, 해산물 중심 1박 2식", url:"https://www.jalan.net/yad314385/plan/?screenId=UWW3001&yadNo=314385&stayYear=2026&stayMonth=11&stayDay=5&stayCount=1&roomCount=1&adultNum=2&dateUndecided=0&distCd=01&roomCrack=200000&callbackHistFlg=1"}},
+      {id:"dogomiyu", ko:"도고 미유", jp:"道後御湯", price:63900, rating:4.9, reviews:1, type:"luxury", tradition:7, meal:9, privateBath:10, location:8, value:5, distance:"약 5분", mealText:"미유 가이세키·조석식 플랜 존재", status:"available", note:"전 객실 노천탕, 현대식 럭셔리, 평점 표본 1건", sources:["https://www.dogomiyu.jp/","https://www.tour.ne.jp/j_hotel/5257/"], inventory:{status:"exact", mealClass:"kaiseki", total:129300, remaining:1, remainingText:"1실", channel:"Jalan", room:"Suite 노천탕 포함 화양실", plan:"미유 가이세키 조석식", url:"https://www.jalan.net/yad381624/plan/?screenId=UWW3001&yadNo=381624&stayYear=2026&stayMonth=11&stayDay=5&stayCount=1&roomCount=1&adultNum=2&dateUndecided=0&distCd=01&roomCrack=200000&callbackHistFlg=1"}},
+      {id:"sachiya", ko:"유노야도 사치야", jp:"道後 湯の宿 さち家", price:30184, rating:4.7, reviews:1, type:"traditional", tradition:9, meal:8, privateBath:7, location:10, value:9, distance:"본관 약 1분", mealText:"창작 회석·우와지마식 도미밥 조식", status:"available", note:"8실·원천가케나가시, Jalan 정확일 가이세키 1실 확인", sources:["https://dogo-sachiya.com/","https://www.tour.ne.jp/j_hotel/7297/"], inventory:{status:"exact", mealClass:"kaiseki", total:57200, remaining:1, remainingText:"1실", channel:"Jalan", room:"8A 다다미 10조", plan:"A5 와규·회 모둠 이시즈치 가이세키", url:"https://www.jalan.net/yad320202/plan/?screenId=UWW3001&yadNo=320202&stayYear=2026&stayMonth=11&stayDay=5&stayCount=1&roomCount=1&adultNum=2&dateUndecided=0&distCd=01&roomCrack=200000&callbackHistFlg=1"}},
+      {id:"tokiwaso", ko:"료칸 도키와소", jp:"旅館 常磐荘", price:29700, rating:4.7, reviews:1, type:"traditional", tradition:10, meal:8, privateBath:7, location:10, value:9, distance:"본관 약 1분", mealText:"생선 중심 식사·석식 플랜 존재", status:"available", note:"4실 초소형, Jalan 정확일 가이세키 1실 확인", sources:["https://dogo-tokiwasou.com/","https://www.tour.ne.jp/j_hotel/25614/"], inventory:{status:"exact", mealClass:"kaiseki", total:61600, remaining:1, remainingText:"1실", channel:"Jalan", room:"기쿄 1~2인실, 전망 없음", plan:"오마카세 1박 2식", url:"https://www.jalan.net/yad323362/plan/?screenId=UWW3001&yadNo=323362&stayYear=2026&stayMonth=11&stayDay=5&stayCount=1&roomCount=1&adultNum=2&dateUndecided=0&distCd=01&roomCrack=200000&callbackHistFlg=1"}},
+      {id:"chaharu", ko:"차하루", jp:"茶玻瑠", price:56440, rating:4.1, reviews:27, type:"hybrid", tradition:5, meal:7, privateBath:5, location:10, value:5, distance:"본관 인접", mealText:"모던 가이세키 또는 뷔페", status:"planConflict", note:"특정 공식 플랜은 매진, Jalan 정확일 프리미엄 뷔페 2실 확인", sources:["https://www.chaharu.com/","https://www.tour.ne.jp/j_hotel/5247/"], inventory:{status:"exact", mealClass:"buffet", total:63360, remaining:2, remainingText:"2실", channel:"Jalan", room:"최상층 Executive Suite 69㎡", plan:"이요규·에히메산 참돔 메인 프리미엄 뷔페", url:"https://www.jalan.net/yad315040/plan/?screenId=UWW3001&yadNo=315040&stayYear=2026&stayMonth=11&stayDay=5&stayCount=1&roomCount=1&adultNum=2&dateUndecided=0&distCd=01&roomCrack=200000&callbackHistFlg=1"}},
+      {id:"yumekura", ko:"차하루 별관 도고 유메쿠라", jp:"CHAHARU離れ 道後夢蔵", price:40732, rating:4.4, reviews:14, type:"hybrid", tradition:7, meal:7, privateBath:9, location:10, value:7, distance:"본관 약 1분", mealText:"차하루 연계 가이세키/뷔페", status:"available", note:"7실·전 객실 원천 실내탕", sources:["https://www.chaharu.com/yumekura/","https://www.tour.ne.jp/j_hotel/25994/"], inventory:{status:"exact", mealClass:"buffet", total:70400, remaining:1, remainingText:"1실", channel:"Jalan", room:"5층 별저 객실, 정원 2명", plan:"차하루 본관 식사, 이요규·에히메산 참돔 메인", url:"https://www.jalan.net/yad362658/plan/?stayYear=2026&stayMonth=11&stayDay=5&stayCount=1&roomCount=1&adultNum=2&dateUndecided=0"}},
+      {id:"yamatoyahonten", ko:"야마토야 혼텐", jp:"大和屋本店", price:39600, rating:4.7, reviews:40, type:"traditional", tradition:8, meal:8, privateBath:5, location:10, value:8, distance:"본관 바로 옆", mealText:"가이세키·조식 뷔페", status:"channelConflict", note:"같은 조건에서 Jalan 2실, 공식 489pro-x 0실로 채널 충돌", sources:["https://www.yamatoyahonten.com/ja/","https://www.tour.ne.jp/j_hotel/123/"], inventory:{status:"channelConflict", mealClass:"kaiseki", total:118580, remaining:2, remainingText:"Jalan 2실 / 공식 489pro-x 0실", channel:"Jalan 예약 가능 / 공식 489pro-x 0실", room:"스위트 화실 13조+7조, 78㎡", plan:"인기 No.1 세토우치 제철 가이세키·조식 뷔페", url:"https://www.jalan.net/yad354082/plan/?stayYear=2026&stayMonth=11&stayDay=5&stayCount=1&roomCount=1&adultNum=2&dateUndecided=0", conflictUrl:"https://www.489pro-x.com/ja/s/yamatoyahonten/search/?date=2026-11-05&numberOfNights=1&roomCount=1&personCount=2"}},
+      {id:"hagakure", ko:"야마노테 벳테이 하가쿠레", jp:"山の手別邸 葉隠れ", price:70072, rating:4.6, reviews:1, type:"luxury", tradition:6, meal:8, privateBath:10, location:8, value:3, distance:"약 5분", mealText:"에히메 창작 가이세키", status:"available", note:"독채 7동·히노키 온천탕, 평점 표본 1건", sources:["https://www.dogo-yamanote.com/garden/hagakure/","https://www.tour.ne.jp/j_hotel/64747/"], inventory:{status:"exact", mealClass:"kaiseki", total:125400, remaining:3, remainingText:"3실", channel:"Jalan", room:"히노키탕·전용 테라스 독채 A", plan:"이요규·우와지마 도미·전복 최상급 가이세키", url:"https://www.jalan.net/yad364078/plan/?stayYear=2026&stayMonth=11&stayDay=5&stayCount=1&roomCount=1&adultNum=2&dateUndecided=0"}},
+      {id:"dogoprince", ko:"도고 프린스 호텔", jp:"道後プリンスホテル", price:29700, rating:4.4, reviews:21, type:"hybrid", tradition:5, meal:7, privateBath:6, location:5, value:8, distance:"중심부에서 다소 거리", mealText:"기본·특선 회석", status:"available", note:"대형 테마형 온천호텔", sources:["https://www.dogoprince.co.jp/","https://www.tour.ne.jp/j_hotel/5249/"], inventory:{status:"exact", mealClass:"kaiseki", total:116600, remaining:1, remainingText:"1실", channel:"Jalan", room:"청월정 후미즈키 9층 노천탕 특별실", plan:"2026년 8월 신설 특별실, 료테이 석식", url:"https://www.jalan.net/yad345798/plan/?screenId=UWW3001&yadNo=345798&stayYear=2026&stayMonth=11&stayDay=5&stayCount=1&roomCount=1&adultNum=2&dateUndecided=0&distCd=01&roomCrack=200000&callbackHistFlg=1"}},
+      {id:"dogogrand", ko:"도고 그랜드 호텔", jp:"道後グランドホテル", price:35200, rating:4.2, reviews:3, type:"hybrid", tradition:6, meal:7, privateBath:4, location:8, value:8, distance:"약 4~5분", mealText:"일본식 가이세키·객실식 없음", status:"available", note:"중급 료칸호텔", sources:["https://www.dogogrand.co.jp/","https://www.tour.ne.jp/j_hotel/5231/"], inventory:{status:"noPlan", mealClass:"none", total:null, remaining:0, remainingText:"Jalan 플랜 없음", channel:"Jalan", room:"해당 없음", plan:"해당 없음", url:"https://www.jalan.net/yad345064/plan/?stayYear=2026&stayMonth=11&stayDay=5&stayCount=1&roomCount=1&adultNum=2&dateUndecided=0"}},
+      {id:"hanayuzuki", ko:"하나유즈키", jp:"花ゆづき", price:28028, rating:3.3, reviews:1, type:"hybrid", tradition:5, meal:7, privateBath:5, location:10, value:9, distance:"본관 약 1분", mealText:"에히메 와규·회석형 식사", status:"available", note:"실용적 료칸호텔, 평점 표본 1건", sources:["https://www.hotel-hanayuzuki.jp/","https://www.tour.ne.jp/j_hotel/5240/"], inventory:{status:"exact", mealClass:"buffet", total:41800, remaining:2, remainingText:"2실", channel:"Jalan", room:"트리플베드 화실 10조", plan:"참돔 샤브샤브+뷔페 2식", url:"https://www.jalan.net/yad311689/plan/?screenId=UWW3001&yadNo=311689&stayYear=2026&stayMonth=11&stayDay=5&stayCount=1&roomCount=1&adultNum=2&dateUndecided=0&distCd=01&roomCrack=200000&callbackHistFlg=1"}},
+      {id:"kowakuen", ko:"호텔 고와쿠엔 하루카", jp:"ホテル古湧園 遥", price:24960, rating:4.8, reviews:47, type:"hotel", tradition:3, meal:5, privateBath:4, location:10, value:9, distance:"본관 약 1분", mealText:"뷔페 중심·회석 선택", status:"available", note:"현대식 호텔, 료칸 체험성 낮음", sources:["https://www.kowakuen.com/","https://www.tour.ne.jp/j_hotel/5230/"], inventory:{status:"exact", mealClass:"buffet", total:66000, remaining:1, remainingText:"1실", channel:"Jalan", room:"Superior Twin B 화양실", plan:"메인 요리+제철 뷔페", url:"https://www.jalan.net/yad378032/plan/?screenId=UWW3001&yadNo=378032&stayYear=2026&stayMonth=11&stayDay=5&stayCount=1&roomCount=1&adultNum=2&dateUndecided=0&distCd=01&roomCrack=200000&callbackHistFlg=1"}},
+      {id:"nigitatsu", ko:"니기타쓰 회관", jp:"道後温泉 にぎたつ会館", price:22340, rating:3.5, reviews:1, type:"hotel", tradition:3, meal:5, privateBath:3, location:8, value:10, distance:"약 5분", mealText:"레스토랑 석식·조식 뷔페", status:"available", note:"공제회형 숙소, 평점 표본 1건", sources:["https://nigitatsu.jp/","https://www.tour.ne.jp/j_hotel/5286/"], inventory:{status:"exact", mealClass:"kaiseki", total:46600, remaining:1, remainingText:"1실", channel:"Jalan", room:"Barrier-free Twin", plan:"슌사이 히메 플랜", url:"https://www.jalan.net/yad305288/plan/?screenId=UWW3001&yadNo=305288&stayYear=2026&stayMonth=11&stayDay=5&stayCount=1&roomCount=1&adultNum=2&dateUndecided=0&distCd=01&roomCrack=200000&callbackHistFlg=1"}},
+      {id:"auberge", ko:"오베르주 도고", jp:"オーベルジュ道後", price:21600, rating:3.9, reviews:1, type:"hotel", tradition:2, meal:6, privateBath:3, location:10, value:10, distance:"역 약 1분·본관 2~3분", mealText:"이탈리아 코스·일식 조식", status:"available", note:"료칸보다 오베르주 호텔", sources:["https://www.auberge-dogo.com/","https://www.tour.ne.jp/j_hotel/32126/"], inventory:{status:"exact", mealClass:"italian", total:40800, remaining:2, remainingText:"2실", channel:"Jalan", room:"12월 13일 신설 Twin", plan:"시코쿠 프리미엄 이탈리안 코스+일식 조식", url:"https://www.jalan.net/yad367159/plan/?screenId=UWW3001&yadNo=367159&stayYear=2026&stayMonth=11&stayDay=5&stayCount=1&roomCount=1&adultNum=2&dateUndecided=0&distCd=01&roomCrack=200000&callbackHistFlg=1"}},
+      {id:"tsubakikan", ko:"호텔 쓰바키칸", jp:"ホテル椿館", price:null, rating:4.5, reviews:1, type:"hybrid", tradition:6, meal:7, privateBath:4, location:8, value:0, distance:"도고 중심", mealText:"뷔페/회석 플랜", status:"noInventory", note:"Travelko 11/5 가격 없음, 11/4·11/6 가격 있음; 전체 만실 단정 금지", sources:["https://www.tsubakikan.co.jp/","https://www.tour.ne.jp/j_hotel/5275/"], inventory:{status:"noPlan", mealClass:"none", total:null, remaining:0, remainingText:"Jalan 플랜 없음", channel:"Jalan", room:"해당 없음", plan:"해당 없음", url:"https://www.jalan.net/yad349770/plan/?stayYear=2026&stayMonth=11&stayDay=5&stayCount=1&roomCount=1&adultNum=2&dateUndecided=0"}}
     ];
 
     const presets = {
@@ -368,9 +431,12 @@
     };
     const statusText = {available:"가격 신호·충돌 없음", planConflict:"플랜 충돌", channelConflict:"채널 충돌", noInventory:"가격 신호 없음"};
     const typeText = {traditional:"전통 료칸", luxury:"럭셔리 료칸", hybrid:"하이브리드", hotel:"호텔형"};
+    const inventoryStatusText = {exact:"정확일 2식 확인", channelConflict:"채널 충돌", noPlan:"Jalan 플랜 없음"};
+    const mealClassText = {kaiseki:"가이세키", buffet:"뷔페", italian:"Italian", none:"없음"};
     const selected = new Set();
     const $ = id => document.getElementById(id);
     const yen = value => value === null ? "가격 신호 없음" : "¥" + value.toLocaleString("ja-JP");
+    const exactYen = value => value === null ? "해당 채널 플랜 없음" : "¥" + value.toLocaleString("ja-JP");
     const weights = () => ({
       tradition:+$("wTradition").value,
       meal:+$("wMeal").value,
@@ -391,7 +457,7 @@
       const maxPrice = +$("maxPrice").value;
       const type = $("type").value;
       return properties.filter(item => {
-        const haystack = [item.ko,item.jp,item.type,item.mealText,item.note,item.distance].join(" ").toLowerCase();
+        const haystack = [item.ko,item.jp,item.type,item.mealText,item.note,item.distance,item.inventory.mealClass,item.inventory.room,item.inventory.plan,item.inventory.channel].join(" ").toLowerCase();
         if(query && !haystack.includes(query)) return false;
         if(type !== "all" && item.type !== type) return false;
         if(item.price !== null && item.price > maxPrice) return false;
@@ -412,6 +478,58 @@
         if(mode === "traditionality") return b.tradition - a.tradition || b.meal - a.meal;
         return score(b) - score(a) || b.rating - a.rating || b.reviews - a.reviews;
       });
+    }
+    function inventoryFilteredSet(){
+      const query = $("invSearch").value.trim().toLowerCase();
+      const mealClass = $("invMealClass").value;
+      const status = $("invStatus").value;
+      return properties.filter(item => {
+        const inv = item.inventory;
+        const haystack = [item.ko,item.jp,inv.status,inv.mealClass,inv.channel,inv.room,inv.plan,inv.remainingText,exactYen(inv.total)].join(" ").toLowerCase();
+        if(query && !haystack.includes(query)) return false;
+        if(mealClass !== "all" && inv.mealClass !== mealClass) return false;
+        if(status !== "all" && inv.status !== status) return false;
+        return true;
+      }).sort((a,b) => {
+        const mode = $("invSort").value;
+        if(mode === "totalLow") return (a.inventory.total ?? Infinity) - (b.inventory.total ?? Infinity);
+        if(mode === "totalHigh") return (b.inventory.total ?? -1) - (a.inventory.total ?? -1);
+        if(mode === "remainingFewest"){
+          const ar = a.inventory.status === "noPlan" ? Infinity : (a.inventory.remaining ?? Infinity);
+          const br = b.inventory.status === "noPlan" ? Infinity : (b.inventory.remaining ?? Infinity);
+          return ar - br || (a.inventory.total ?? Infinity) - (b.inventory.total ?? Infinity);
+        }
+        return score(b) - score(a) || (a.inventory.total ?? Infinity) - (b.inventory.total ?? Infinity);
+      });
+    }
+    function renderInventoryKpis(){
+      const exactRows = properties.filter(p => p.inventory.status !== "noPlan").length;
+      const kaiseki = properties.filter(p => p.inventory.mealClass === "kaiseki").length;
+      const oneRoom = properties.filter(p => p.inventory.remaining === 1).length;
+      const noPlan = properties.filter(p => p.inventory.status === "noPlan").length;
+      $("inventoryKpis").innerHTML = [
+        ["정확일 2식 행", exactRows + "곳"],
+        ["가이세키", kaiseki + "곳"],
+        ["1실 경고", oneRoom + "곳"],
+        ["Jalan 플랜 없음", noPlan + "곳"]
+      ].map(([label,value]) => `<div class="inventory-kpi"><small>${label}</small><b>${value}</b></div>`).join("");
+    }
+    function renderInventory(){
+      const list = inventoryFilteredSet();
+      $("invEmpty").style.display = list.length ? "none" : "block";
+      $("inventoryLive").textContent = `인벤토리 ${list.length}개 표시`;
+      $("inventoryRows").innerHTML = list.map(item => {
+        const inv = item.inventory;
+        const conflict = inv.conflictUrl ? `<a href="${inv.conflictUrl}" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">공식 충돌</a>` : "";
+        return `<article class="inventory-row" id="inv-${item.id}" tabindex="-1">
+          <h3>${item.ko}<span>${item.jp}</span></h3>
+          <div class="inventory-cell"><small>상태</small><span class="tag ${inv.status === "channelConflict" ? "channelConflict" : inv.status === "noPlan" ? "noInventory" : "available"}">${inventoryStatusText[inv.status]}</span></div>
+          <div class="inventory-cell"><small>식사</small>${mealClassText[inv.mealClass]}</div>
+          <div class="inventory-cell"><small>정확 2식 총액</small><span class="inventory-total">${exactYen(inv.total)}</span><br><span class="fine">Travelko 최저가와 별개</span></div>
+          <div class="inventory-cell"><small>대표 객실·플랜</small>${inv.room}<br>${inv.plan}<br><span class="fine">${inv.channel} · 남은 방 ${inv.remainingText}</span></div>
+          <div class="inventory-cell"><small>예약 행</small><a href="${inv.url}" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">날짜 링크</a>${conflict ? " · " + conflict : ""}</div>
+        </article>`;
+      }).join("");
     }
     function renderKpis(filteredList, rankedList){
       const priced = properties.filter(p => p.price !== null);
@@ -451,6 +569,7 @@
             <div><small>전통/탕</small>${item.tradition}/10 · ${item.privateBath}/10</div>
           </div>
           <p class="note">${item.note}</p>
+          <div class="inventory-summary">정확일 2식: ${inventoryStatusText[item.inventory.status]} · ${mealClassText[item.inventory.mealClass]} · ${exactYen(item.inventory.total)} · 남은 방 ${item.inventory.remainingText} · <a href="#inv-${item.id}" data-inventory-link="${item.id}">인벤토리 행</a></div>
           <div class="actions">
             <button type="button" data-compare="${item.id}" aria-pressed="${checked}" ${disable ? "disabled" : ""}>${checked ? "비교 해제" : "비교 담기"}</button>
             <span class="sources-inline"><a href="${item.sources[0]}" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">공식</a><a href="${item.sources[1]}" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">Travelko</a></span>
@@ -464,6 +583,7 @@
         <td><strong>${item.ko}</strong><br>${item.jp}</td>
         <td><span class="tag ${item.status}">${statusText[item.status]}</span></td>
         <td>${yen(item.price)}<br><span class="fine">2식 재고 증명 아님</span></td>
+        <td>${exactYen(item.inventory.total)}<br><span class="fine">${inventoryStatusText[item.inventory.status]} · ${mealClassText[item.inventory.mealClass]} · 남은 방 ${item.inventory.remainingText}</span></td>
         <td>${item.rating.toFixed(1)} / ${item.reviews}${item.reviews === 1 ? "<br><span class='fine'>표본 약함</span>" : ""}</td>
         <td>${item.mealText}<br>식사 ${item.meal}/10</td>
         <td>${item.privateBath}/10</td>
@@ -486,6 +606,8 @@
       properties.forEach(item => {
         links.push({label:`${item.ko} (${item.jp}) 공식`, url:item.sources[0]});
         links.push({label:`${item.ko} (${item.jp}) Travelko`, url:item.sources[1]});
+        links.push({label:`${item.ko} (${item.jp}) 정확일 2식 인벤토리`, url:item.inventory.url});
+        if(item.inventory.conflictUrl) links.push({label:`${item.ko} (${item.jp}) 공식 충돌 확인`, url:item.inventory.conflictUrl});
       });
       $("sourceList").innerHTML = links.map(link => `<li><a href="${link.url}" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">${link.label}</a></li>`).join("");
     }
@@ -502,6 +624,8 @@
       renderTop(rankedList);
       renderCards(displayList);
       renderCompare(displayList);
+      renderInventoryKpis();
+      renderInventory();
       renderTray();
     }
     document.addEventListener("input", event => {
@@ -511,6 +635,26 @@
       if(event.target.matches("select, input")) render();
     });
     document.addEventListener("click", event => {
+      const inventoryLink = event.target.closest("[data-inventory-link]");
+      if(inventoryLink && !event.defaultPrevented && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey){
+        const targetId = `inv-${inventoryLink.dataset.inventoryLink}`;
+        let target = document.getElementById(targetId);
+        if(!target){
+          event.preventDefault();
+          $("invSearch").value = "";
+          $("invMealClass").value = "all";
+          $("invStatus").value = "all";
+          $("invSort").value = "recommended";
+          render();
+          target = document.getElementById(targetId);
+        }
+        if(target){
+          event.preventDefault();
+          history.pushState(null, "", `#${targetId}`);
+          target.focus({preventScroll:true});
+          target.scrollIntoView({behavior:"smooth", block:"start"});
+        }
+      }
       const id = event.target.dataset.compare;
       if(id){
         selected.has(id) ? selected.delete(id) : selected.add(id);
@@ -530,6 +674,10 @@
       const p = presets.balanced;
       $("wTradition").value = p.tradition; $("wMeal").value = p.meal; $("wPrivate").value = p.privateBath; $("wLocation").value = p.location; $("wValue").value = p.value;
       selected.clear(); render(); $("search").focus();
+    });
+    $("invReset").addEventListener("click", () => {
+      $("invSearch").value = ""; $("invMealClass").value = "all"; $("invStatus").value = "all"; $("invSort").value = "recommended";
+      render(); $("invSearch").focus();
     });
     $("clearCompare").addEventListener("click", () => { selected.clear(); render(); $("compare").focus(); });
     renderSources();
