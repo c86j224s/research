@@ -1,0 +1,3222 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="color-scheme" content="light dark">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='8' fill='%2317242a'/%3E%3Ctext x='32' y='43' text-anchor='middle' font-size='38' fill='%23e59a52'%3ER%3C/text%3E%3C/svg%3E">
+  <title>Go로 직접 만드는 Raft — 단계별 구현과 Podman 장애 실습</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --page: #f1f5f6;
+      --surface: #fbfdfd;
+      --surface-2: #e7eef0;
+      --surface-3: #d9e5e8;
+      --ink: #17242a;
+      --ink-2: #43575f;
+      --muted: #70838a;
+      --line: #c7d5d9;
+      --line-strong: #8ba2aa;
+      --accent: #c66c1c;
+      --accent-soft: #f7e5d2;
+      --teal: #167a72;
+      --teal-soft: #d6eeeb;
+      --wire: #3f6f91;
+      --wire-soft: #dce9f1;
+      --danger: #b44545;
+      --danger-soft: #f7dddd;
+      --warn: #8a6417;
+      --warn-soft: #f5ebc9;
+      --good: #246f45;
+      --good-soft: #dcefe4;
+      --node-1: #2a78d6;
+      --node-2: #eb6834;
+      --node-3: #1baf7a;
+      --role-leader: #c66c1c;
+      --role-candidate: #8a4ea8;
+      --role-follower: #3f6f91;
+      --code-bg: #142126;
+      --code-ink: #e9f1f2;
+      --shadow: 0 18px 48px rgba(23, 36, 42, .09);
+      --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+      --sans: "Avenir Next", Avenir, "Segoe UI", system-ui, -apple-system, sans-serif;
+      --mono: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+      --radius: 10px;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) {
+        color-scheme: dark;
+        --page: #0d171b;
+        --surface: #152328;
+        --surface-2: #1d3036;
+        --surface-3: #294149;
+        --ink: #eff6f6;
+        --ink-2: #becdd0;
+        --muted: #8fa4aa;
+        --line: #30474e;
+        --line-strong: #617981;
+        --accent: #e59a52;
+        --accent-soft: #3c2b1d;
+        --teal: #58b8ae;
+        --teal-soft: #183b39;
+        --wire: #72a7c3;
+        --wire-soft: #1b3543;
+        --danger: #ed8585;
+        --danger-soft: #472426;
+        --warn: #e3bd62;
+        --warn-soft: #41361c;
+        --good: #70c28c;
+        --good-soft: #1b3928;
+        --node-1: #3987e5;
+        --node-2: #d95926;
+        --node-3: #199e70;
+        --role-leader: #e59a52;
+        --role-candidate: #b68acb;
+        --role-follower: #72a7c3;
+        --code-bg: #081115;
+        --code-ink: #e9f1f2;
+        --shadow: 0 22px 54px rgba(0, 0, 0, .26);
+      }
+    }
+    :root[data-theme="dark"] {
+      color-scheme: dark;
+      --page: #0d171b;
+      --surface: #152328;
+      --surface-2: #1d3036;
+      --surface-3: #294149;
+      --ink: #eff6f6;
+      --ink-2: #becdd0;
+      --muted: #8fa4aa;
+      --line: #30474e;
+      --line-strong: #617981;
+      --accent: #e59a52;
+      --accent-soft: #3c2b1d;
+      --teal: #58b8ae;
+      --teal-soft: #183b39;
+      --wire: #72a7c3;
+      --wire-soft: #1b3543;
+      --danger: #ed8585;
+      --danger-soft: #472426;
+      --warn: #e3bd62;
+      --warn-soft: #41361c;
+      --good: #70c28c;
+      --good-soft: #1b3928;
+      --node-1: #3987e5;
+      --node-2: #d95926;
+      --node-3: #199e70;
+      --role-leader: #e59a52;
+      --role-candidate: #b68acb;
+      --role-follower: #72a7c3;
+      --code-bg: #081115;
+      --code-ink: #e9f1f2;
+      --shadow: 0 22px 54px rgba(0, 0, 0, .26);
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      background: var(--page);
+      color: var(--ink);
+      font-family: var(--sans);
+      font-size: 15px;
+      line-height: 1.68;
+      overflow-x: hidden;
+    }
+    button, input, select { font: inherit; }
+    button, a, input, summary { -webkit-tap-highlight-color: transparent; }
+    a { color: var(--wire); text-underline-offset: 3px; }
+    code, pre, kbd, samp { font-family: var(--mono); }
+    code { font-size: .88em; }
+    :focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 68%, transparent); outline-offset: 3px; }
+    ::selection { background: var(--accent-soft); color: var(--ink); }
+
+    .shell { width: min(1360px, calc(100% - 32px)); margin: 0 auto; }
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: color-mix(in srgb, var(--page) 88%, transparent);
+      border-bottom: 1px solid var(--line);
+      backdrop-filter: blur(14px);
+    }
+    .topbar-inner {
+      min-height: 60px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 18px;
+    }
+    .brand { display: flex; align-items: center; gap: 11px; min-width: 0; font-weight: 800; }
+    .brand-mark {
+      width: 35px;
+      height: 35px;
+      display: grid;
+      place-items: center;
+      border: 2px solid var(--ink);
+      color: var(--ink);
+      font: 800 15px/1 var(--mono);
+      transform: rotate(-2deg);
+    }
+    .brand span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .nav { display: flex; align-items: center; justify-content: flex-end; gap: 5px; }
+    .nav a, .theme-button {
+      border: 0;
+      background: transparent;
+      color: var(--ink-2);
+      padding: 8px 9px;
+      text-decoration: none;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .nav a:hover, .theme-button:hover { color: var(--ink); background: var(--surface-2); }
+
+    .hero { padding: 58px 0 34px; border-bottom: 1px solid var(--line); }
+    .hero-grid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(280px, .65fr); gap: 44px; align-items: end; }
+    .eyebrow {
+      margin: 0 0 13px;
+      color: var(--accent);
+      font: 800 12px/1.2 var(--mono);
+      letter-spacing: .11em;
+      text-transform: uppercase;
+    }
+    h1, h2, h3 { text-wrap: balance; }
+    h1 {
+      max-width: 880px;
+      margin: 0;
+      font: 700 clamp(38px, 6vw, 74px)/.98 var(--serif);
+      letter-spacing: -.035em;
+    }
+    .hero-lead { max-width: 760px; margin: 22px 0 0; color: var(--ink-2); font-size: clamp(16px, 2vw, 20px); }
+    .hero-aside { border-left: 5px solid var(--danger); padding: 2px 0 2px 20px; }
+    .hero-aside strong { display: block; margin-bottom: 6px; font-size: 17px; }
+    .hero-aside p { margin: 0; color: var(--ink-2); }
+    .stamp-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 24px; }
+    .stamp {
+      display: inline-flex;
+      align-items: center;
+      min-height: 30px;
+      padding: 5px 9px;
+      border: 1px solid var(--line);
+      background: var(--surface);
+      color: var(--ink-2);
+      font: 700 12px/1.2 var(--mono);
+    }
+
+    .page-grid { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 42px; padding: 34px 0 72px; }
+    .rail { align-self: start; position: sticky; top: 86px; }
+    .rail-title { color: var(--muted); font: 800 11px/1.2 var(--mono); letter-spacing: .1em; text-transform: uppercase; }
+    .rail ol { margin: 12px 0 24px; padding: 0; list-style: none; display: grid; gap: 2px; counter-reset: rail; }
+    .rail li { counter-increment: rail; }
+    .rail a { display: grid; grid-template-columns: 26px 1fr; gap: 6px; padding: 7px 6px; color: var(--ink-2); text-decoration: none; font-size: 13px; }
+    .rail a::before { content: counter(rail, decimal-leading-zero); color: var(--muted); font: 700 10px/1.9 var(--mono); }
+    .rail a:hover { background: var(--surface-2); color: var(--ink); }
+    .rail-note { padding-top: 14px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+    main { min-width: 0; }
+    section { scroll-margin-top: 84px; margin-bottom: 68px; }
+    .section-head { max-width: 860px; margin-bottom: 22px; }
+    .section-index { color: var(--accent); font: 800 11px/1 var(--mono); letter-spacing: .12em; }
+    h2 { margin: 7px 0 8px; font: 700 clamp(28px, 4vw, 45px)/1.06 var(--serif); letter-spacing: -.02em; }
+    .section-deck { margin: 0; color: var(--ink-2); font-size: 17px; max-width: 72ch; }
+    h3 { margin: 0 0 8px; font-size: 19px; line-height: 1.28; }
+    h4 { margin: 0 0 7px; font-size: 15px; }
+    p { max-width: 72ch; }
+
+    .notice {
+      display: grid;
+      grid-template-columns: 5px minmax(0, 1fr);
+      gap: 16px;
+      padding: 17px 18px;
+      border: 1px solid var(--line);
+      background: var(--surface);
+    }
+    .notice::before { content: ""; background: var(--wire); }
+    .notice.danger::before { background: var(--danger); }
+    .notice.warn::before { background: var(--warn); }
+    .notice.good::before { background: var(--good); }
+    .notice p { margin: 3px 0 0; color: var(--ink-2); }
+    .notice strong { color: var(--ink); }
+
+    .lab {
+      border: 1px solid var(--line-strong);
+      background: var(--surface);
+      box-shadow: var(--shadow);
+      overflow: hidden;
+    }
+    .lab-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 13px 15px; border-bottom: 1px solid var(--line); background: var(--surface-2); }
+    .scenario-tabs { display: flex; flex-wrap: wrap; gap: 5px; }
+    .scenario-button, .step-button, .plain-button {
+      border: 1px solid var(--line-strong);
+      background: var(--surface);
+      color: var(--ink);
+      padding: 8px 11px;
+      font-size: 13px;
+      font-weight: 800;
+      cursor: pointer;
+      border-radius: 0;
+    }
+    .scenario-button[aria-selected="true"] { background: var(--ink); border-color: var(--ink); color: var(--surface); }
+    .step-controls { display: flex; gap: 5px; }
+    .step-button:disabled { opacity: .38; cursor: not-allowed; }
+    .lab-summary { display: grid; grid-template-columns: 1fr auto; gap: 20px; padding: 16px 18px; border-bottom: 1px solid var(--line); }
+    .lab-summary h3 { margin: 0 0 4px; }
+    .lab-summary p { margin: 0; color: var(--ink-2); }
+    .counter { color: var(--muted); font: 800 12px/1.4 var(--mono); text-align: right; font-variant-numeric: tabular-nums; }
+    .cluster-wrap { padding: 10px 16px 0; overflow-x: auto; }
+    .cluster-svg { display: block; width: 100%; min-width: 720px; height: auto; color: var(--ink); }
+    .cluster-svg .link { stroke: var(--line-strong); stroke-width: 2; fill: none; }
+    .cluster-svg .message { stroke: var(--wire); stroke-width: 3; fill: none; marker-end: url(#arrow); }
+    .cluster-svg .message.stale { stroke: var(--danger); stroke-dasharray: 7 6; }
+    .cluster-svg .partition { stroke: var(--danger); stroke-width: 4; stroke-dasharray: 11 8; }
+    .cluster-svg .node-box { fill: var(--surface); stroke: var(--line-strong); stroke-width: 2; }
+    .cluster-svg .node-off { opacity: .42; }
+    .cluster-svg text { font-family: var(--sans); fill: var(--ink); }
+    .cluster-svg .svg-mono { font-family: var(--mono); fill: var(--ink-2); }
+    .cluster-svg .svg-muted { fill: var(--muted); }
+    .cluster-svg .role-leader { fill: var(--role-leader); }
+    .cluster-svg .role-candidate { fill: var(--role-candidate); }
+    .cluster-svg .role-follower { fill: var(--role-follower); }
+    .cluster-svg .node1 { fill: var(--node-1); }
+    .cluster-svg .node2 { fill: var(--node-2); }
+    .cluster-svg .node3 { fill: var(--node-3); }
+    .viz-legend { display: flex; flex-wrap: wrap; gap: 14px; padding: 7px 18px 14px; color: var(--ink-2); font-size: 12px; }
+    .legend-item { display: inline-flex; align-items: center; gap: 6px; }
+    .legend-mark { width: 16px; height: 9px; border-left: 5px solid var(--role-follower); border-bottom: 1px solid var(--line-strong); }
+    .legend-mark.leader { border-left-color: var(--role-leader); }
+    .legend-mark.candidate { border-left-color: var(--role-candidate); }
+    .legend-mark.partition { border: 0; height: 0; border-top: 3px dashed var(--danger); }
+    .event-strip { border-top: 1px solid var(--line); display: grid; grid-template-columns: 130px 1fr; }
+    .event-label { padding: 13px 16px; background: var(--surface-2); color: var(--muted); font: 800 11px/1.4 var(--mono); letter-spacing: .08em; }
+    .event-text { padding: 13px 16px; font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; }
+    .state-table-wrap { overflow-x: auto; border-top: 1px solid var(--line); }
+
+    .grid { display: grid; gap: 14px; }
+    .cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .panel { border: 1px solid var(--line); background: var(--surface); padding: 18px; }
+    .panel p { margin: 0; color: var(--ink-2); }
+    .panel ul, .panel ol { margin: 9px 0 0; padding-left: 20px; color: var(--ink-2); }
+    .panel li + li { margin-top: 6px; }
+    .state-card { position: relative; padding-top: 43px; }
+    .state-code { position: absolute; top: 0; left: 0; padding: 7px 10px; color: var(--surface); background: var(--ink); font: 800 12px/1 var(--mono); }
+    .rule-tag { display: inline-block; margin-bottom: 9px; color: var(--accent); font: 800 11px/1.2 var(--mono); letter-spacing: .08em; }
+
+    .table-wrap { overflow-x: auto; border: 1px solid var(--line); background: var(--surface); }
+    table { width: 100%; border-collapse: collapse; min-width: 690px; font-size: 13px; }
+    th, td { padding: 11px 12px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+    th { background: var(--surface-2); color: var(--ink-2); font: 800 11px/1.3 var(--mono); letter-spacing: .04em; }
+    tr:last-child td { border-bottom: 0; }
+    tbody tr:hover { background: color-mix(in srgb, var(--wire-soft) 45%, transparent); }
+    .num { font-variant-numeric: tabular-nums; }
+    .must { color: var(--danger); font-weight: 800; }
+    .safe { color: var(--good); font-weight: 800; }
+
+    .codebox { border: 1px solid var(--line-strong); background: var(--code-bg); color: var(--code-ink); min-width: 0; }
+    .code-cap { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 9px 12px; border-bottom: 1px solid #33464e; color: #b9c9cd; font: 700 11px/1.3 var(--mono); }
+    .copy-button { border: 1px solid #607981; background: transparent; color: #e9f1f2; padding: 5px 8px; cursor: pointer; font: 700 11px/1 var(--mono); }
+    pre { margin: 0; padding: 15px; overflow-x: auto; color: var(--code-ink); font-size: 12px; line-height: 1.65; tab-size: 4; }
+    pre code { font-size: inherit; }
+    .code-note { padding: 10px 14px; border-top: 1px solid #33464e; color: #9db0b5; font-size: 12px; }
+
+    .protocol-map { border: 1px solid var(--line); background: var(--surface); padding: 18px; overflow-x: auto; }
+    .protocol-map svg { width: 100%; min-width: 720px; height: auto; color: var(--ink); }
+    .protocol-map rect { fill: var(--surface-2); stroke: var(--line-strong); }
+    .protocol-map text { fill: currentColor; font-family: var(--sans); }
+    .protocol-map .mono { font-family: var(--mono); fill: var(--ink-2); }
+    .protocol-map path, .protocol-map line { stroke: currentColor; fill: none; }
+    figure { margin: 0; }
+    figcaption { margin-top: 10px; color: var(--muted); font-size: 12px; }
+
+    details { border-top: 1px solid var(--line); background: var(--surface); }
+    details:last-child { border-bottom: 1px solid var(--line); }
+    summary { cursor: pointer; padding: 14px 3px; font-weight: 800; list-style: none; display: grid; grid-template-columns: 28px 1fr auto; gap: 8px; align-items: baseline; }
+    summary::-webkit-details-marker { display: none; }
+    summary::before { content: "+"; color: var(--accent); font: 800 19px/1 var(--mono); }
+    details[open] summary::before { content: "−"; }
+    .detail-body { padding: 0 38px 18px; color: var(--ink-2); }
+    .detail-body p { margin: 0 0 8px; }
+    .severity { color: var(--muted); font: 800 10px/1.2 var(--mono); letter-spacing: .08em; }
+    .severity.critical { color: var(--danger); }
+
+    .reading-path { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border: 1px solid var(--line-strong); background: var(--surface); margin-bottom: 18px; }
+    .reading-path > div { padding: 15px; min-height: 116px; }
+    .reading-path > div + div { border-left: 1px solid var(--line); }
+    .reading-path b { display: block; margin-bottom: 5px; color: var(--accent); font-family: var(--mono); font-size: 12px; }
+    .reading-path p { margin: 0; color: var(--ink-2); font-size: 13px; }
+    .build-steps { display: grid; gap: 18px; }
+    .build-step { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 18px; padding: 22px; border: 1px solid var(--line); background: var(--surface); }
+    .build-step > div { min-width: 0; }
+    .build-no { width: 48px; height: 48px; display: grid; place-items: center; color: var(--surface); background: var(--ink); font: 800 16px/1 var(--mono); }
+    .build-step h3 { margin: 0 0 8px; font-size: 23px; }
+    .build-step p { margin: 0 0 10px; color: var(--ink-2); }
+    .build-step ol, .build-step ul { color: var(--ink-2); padding-left: 20px; }
+    .build-step li + li { margin-top: 7px; }
+    .step-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 14px; }
+    .step-box { padding: 14px; border: 1px solid var(--line); background: var(--page); }
+    .step-box h4 { color: var(--ink); }
+    .step-box p, .step-box ul, .step-box ol { margin-top: 6px; margin-bottom: 0; font-size: 13px; }
+    .exit-gate { margin-top: 14px; padding: 12px 14px; border-left: 4px solid var(--teal); background: var(--teal-soft); color: var(--ink-2); font-size: 13px; }
+    .exit-gate strong { display: block; color: var(--ink); margin-bottom: 3px; }
+    .term-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .term-item { padding: 13px; border: 1px solid var(--line); background: var(--surface); }
+    .term-item dt { font-weight: 800; }
+    .term-item dd { margin: 4px 0 0; color: var(--ink-2); font-size: 13px; }
+
+    .checklist { display: grid; gap: 8px; }
+    .check-row { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 10px; align-items: start; padding: 12px; border: 1px solid var(--line); background: var(--surface); }
+    .check-row input { width: 17px; height: 17px; margin-top: 3px; accent-color: var(--teal); }
+    .check-row label { cursor: pointer; }
+    .check-row small { color: var(--muted); font-family: var(--mono); }
+    .check-row:has(input:checked) { background: var(--good-soft); border-color: color-mix(in srgb, var(--good) 45%, var(--line)); }
+    .progress-line { height: 6px; background: var(--surface-3); margin-bottom: 12px; }
+    .progress-fill { height: 100%; width: 0; background: var(--teal); transition: width .2s ease; }
+    .progress-text { margin: 0 0 9px; color: var(--ink-2); font-size: 13px; }
+
+    .filter-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 12px; }
+    .search { min-width: min(100%, 340px); flex: 1; border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink); padding: 10px 12px; }
+    .filter-count { color: var(--muted); font: 700 11px/1 var(--mono); }
+    .pitfall-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .pitfall { border: 1px solid var(--line); background: var(--surface); padding: 15px; }
+    .pitfall[hidden] { display: none; }
+    .pitfall-top { display: flex; justify-content: space-between; gap: 12px; }
+    .pitfall p { margin: 6px 0 0; color: var(--ink-2); font-size: 13px; }
+    .bad { color: var(--danger); }
+    .fix { color: var(--good); }
+
+    .topology-choice { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--line-strong); }
+    .topology { padding: 18px; background: var(--surface); }
+    .topology + .topology { border-left: 1px solid var(--line-strong); }
+    .topology.recommended { box-shadow: inset 0 5px 0 var(--teal); }
+    .topology.blocked { box-shadow: inset 0 5px 0 var(--danger); }
+    .topology p { color: var(--ink-2); }
+    .topology strong.kicker { color: var(--teal); font: 800 11px/1 var(--mono); }
+    .topology.blocked strong.kicker { color: var(--danger); }
+
+    .source-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+    .source-list li { border-top: 1px solid var(--line); padding: 12px 0; display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 16px; }
+    .source-kind { color: var(--muted); font: 800 10px/1.5 var(--mono); letter-spacing: .08em; text-transform: uppercase; }
+    .source-list p { margin: 2px 0 0; color: var(--ink-2); font-size: 13px; }
+    .quote { border-left: 4px solid var(--accent); padding: 11px 14px; background: var(--accent-soft); color: var(--ink-2); font-family: var(--serif); font-size: 17px; }
+    .coverage-wrap { overflow-x: auto; border: 1px solid var(--line); background: var(--surface); margin-top: 16px; }
+    .coverage-table { min-width: 900px; }
+    .coverage-table th:first-child, .coverage-table td:first-child { position: sticky; left: 0; background: var(--surface); z-index: 1; min-width: 170px; }
+    .coverage-table th:first-child { background: var(--surface-2); z-index: 2; }
+    .coverage-table td:not(:first-child) { text-align: center; font-weight: 800; }
+    .coverage-yes { color: var(--good); }
+    .coverage-later { color: var(--warn); }
+    .evidence-key { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; }
+    .evidence-badge { display: inline-flex; align-items: center; gap: 7px; padding: 6px 9px; border: 1px solid var(--line); background: var(--surface); color: var(--ink-2); font-size: 12px; font-weight: 700; }
+    .evidence-badge::before { content: ""; width: 8px; height: 8px; background: var(--wire); }
+    .evidence-badge.tested::before { background: var(--good); }
+    .evidence-badge.spec::before { background: var(--teal); }
+    .evidence-badge.contract::before { background: var(--warn); }
+    .verification-log { border: 1px solid var(--line-strong); background: var(--surface); }
+    .verification-row { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 14px; padding: 12px 14px; }
+    .verification-row + .verification-row { border-top: 1px solid var(--line); }
+    .verification-row b { font-size: 13px; }
+    .verification-row p { margin: 0; color: var(--ink-2); font-size: 13px; }
+    .timeline-wrap { overflow-x: auto; border: 1px solid var(--line); background: var(--surface); padding: 16px; }
+    .timeline-wrap svg { min-width: 760px; width: 100%; height: auto; color: var(--ink); }
+    .timeline-wrap text { fill: currentColor; font-family: var(--sans); }
+    .timeline-wrap .mono { font-family: var(--mono); fill: var(--ink-2); }
+    .timeline-wrap .axis { stroke: var(--line-strong); stroke-width: 2; }
+    .timeline-wrap .old { stroke: var(--danger); stroke-width: 3; stroke-dasharray: 7 5; }
+    .timeline-wrap .fresh { stroke: var(--teal); stroke-width: 4; }
+    .timeline-wrap .tick { stroke: var(--line-strong); }
+    footer { padding: 24px 0 40px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+
+    @media (max-width: 1060px) {
+      .page-grid { grid-template-columns: 1fr; }
+      .rail { position: static; display: none; }
+      .hero-grid { grid-template-columns: 1fr; }
+      .hero-aside { max-width: 760px; }
+    }
+    @media (max-width: 800px) {
+      .cols-2, .cols-3, .pitfall-grid, .topology-choice, .step-grid, .term-list { grid-template-columns: 1fr; }
+      .reading-path { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .reading-path > div + div { border-left: 0; }
+      .reading-path > div:nth-child(even) { border-left: 1px solid var(--line); }
+      .reading-path > div:nth-child(n+3) { border-top: 1px solid var(--line); }
+      .topology + .topology { border-left: 0; border-top: 1px solid var(--line-strong); }
+      .build-step { grid-template-columns: 52px minmax(0, 1fr); padding: 17px; }
+      .source-list li { grid-template-columns: 1fr; gap: 3px; }
+      .nav a { display: none; }
+      .lab-summary { grid-template-columns: 1fr; }
+      .counter { text-align: left; }
+      .event-strip { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 560px) {
+      .shell { width: min(100% - 20px, 1360px); }
+      .hero { padding-top: 34px; }
+      h1 { font-size: 39px; }
+      .brand span:last-child { max-width: 210px; }
+      .lab-bar { align-items: stretch; }
+      .scenario-tabs, .step-controls { width: 100%; }
+      .scenario-button { flex: 1 1 45%; }
+      .step-button { flex: 1; }
+      .reading-path { grid-template-columns: 1fr; }
+      .reading-path > div:nth-child(even) { border-left: 0; }
+      .reading-path > div + div { border-top: 1px solid var(--line); }
+      .build-step { grid-template-columns: 1fr; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+    }
+    @media print {
+      .topbar, .lab-bar, .copy-button, .filter-row { display: none !important; }
+      body { background: #fff; color: #111; }
+      .page-grid { display: block; }
+      section { break-inside: avoid; }
+      .panel, .lab, .codebox { box-shadow: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="shell topbar-inner">
+      <div class="brand"><span class="brand-mark">R₃</span><span>Go로 직접 만드는 Raft</span></div>
+      <nav class="nav" aria-label="주요 섹션">
+        <a href="#start">시작하기</a>
+        <a href="#election">리더 선거</a>
+        <a href="#replication">로그 복제</a>
+        <a href="#storage">저장과 복구</a>
+        <a href="#verify">검증하기</a>
+        <a href="#podman">Podman 실습</a>
+        <button class="theme-button" id="themeButton" type="button" aria-label="테마 전환">테마: 시스템</button>
+      </nav>
+    </div>
+  </div>
+
+  <header class="hero">
+    <div class="shell hero-grid">
+      <div>
+        <p class="eyebrow">Go로 구현하고 Podman에서 직접 고장 내보는 안내서입니다.</p>
+        <h1>작은 3노드 클러스터부터 차근차근 만들어 봅시다.</h1>
+        <p class="hero-lead">이 문서는 Raft 논문을 짧게 요약하는 데 그치지 않습니다. Go 프로젝트를 만드는 첫 명령부터 리더 선거, 로그 복제, 디스크 복구, 장애 실험까지 실제 구현 순서대로 따라갑니다. 각 단계가 끝날 때 무엇을 테스트해야 하는지도 함께 설명합니다.</p>
+        <div class="stamp-row" aria-label="문서 범위">
+          <span class="stamp">고정된 3노드 구성부터 시작</span>
+          <span class="stamp">Go 이벤트 루프 방식</span>
+          <span class="stamp">Podman 컨테이너 3개</span>
+          <span class="stamp">Raft 확장 논문 §§5–8</span>
+          <span class="stamp">검증 개정일 2026-09-10</span>
+        </div>
+      </div>
+      <aside class="hero-aside">
+        <strong>Podman machine은 한 대만 사용합니다</strong>
+        <p>Podman 공식 문서에 따르면 한 호스트에서는 관리형 가상 머신을 동시에 한 대만 실행할 수 있습니다. 따라서 로컬 실습에서는 Podman machine 한 대 안에 Raft 컨테이너 세 개를 띄웁니다. 가상 머신 장애까지 서로 분리해서 시험하려면 독립된 Linux VM 세 대가 필요합니다.</p>
+      </aside>
+    </div>
+  </header>
+
+  <div class="shell page-grid">
+    <aside class="rail" aria-label="구현 순서">
+      <div class="rail-title">이 순서대로 따라가기</div>
+      <ol>
+        <li><a href="#start">범위와 용어 정하기</a></li>
+        <li><a href="#skeleton">프로젝트 뼈대 만들기</a></li>
+        <li><a href="#loop">이벤트 루프 만들기</a></li>
+        <li><a href="#election">리더 선거 구현하기</a></li>
+        <li><a href="#replication">로그 복제 구현하기</a></li>
+        <li><a href="#storage">저장과 재시작 붙이기</a></li>
+        <li><a href="#transport">실제 RPC 연결하기</a></li>
+        <li><a href="#client">상태 머신 연결하기</a></li>
+        <li><a href="#verify">결정적으로 검증하기</a></li>
+        <li><a href="#assembly">실행 파일 조립하기</a></li>
+        <li><a href="#podman">3노드로 장애 실험하기</a></li>
+        <li><a href="#next">스냅샷으로 확장하기</a></li>
+        <li><a href="#coverage">구현 누락 점검하기</a></li>
+      </ol>
+      <div class="rail-note">지금 읽는 단계의 테스트가 통과하기 전에는 다음 기능을 붙이지 않는 편이 좋습니다. Raft는 기능을 많이 넣는 것보다 상태 전이를 하나씩 확실하게 검증하는 일이 더 중요합니다.</div>
+    </aside>
+
+    <main>
+      <section id="start">
+        <div class="section-head">
+          <span class="section-index">시작하기</span>
+          <h2>먼저 이번 구현의 경계를 정합니다</h2>
+          <p class="section-deck">처음부터 스냅샷과 멤버 변경까지 모두 구현하면 어떤 규칙 때문에 실패했는지 알아내기 어렵습니다. 먼저 고정된 세 노드가 하나의 키-값 상태 머신을 복제하는 데 집중하겠습니다.</p>
+        </div>
+
+        <div class="grid cols-2" style="margin-bottom:18px">
+          <article class="panel"><h3>가이드가 고정한 기본 가정</h3><ul><li>첫 로그 색인은 1이고, 아직 스냅샷이 없습니다.</li><li>투표자 세 명이 고정되어 있으며 학습 중에는 멤버를 바꾸지 않습니다.</li><li>Raft 상태는 이벤트 루프 한 고루틴만 변경합니다.</li><li>피어마다 한 번에 <code>AppendEntries</code> 하나만 보냅니다.</li><li>새 리더는 현재 임기의 빈 로그를 먼저 저장하고 복제합니다.</li><li>처음에는 읽기도 로그를 거쳐 선형화 가능성을 확보합니다.</li></ul></article>
+          <article class="panel"><h3>사용자가 직접 결정할 구현</h3><ul><li>파일 인코딩과 WAL 레코드 형식</li><li>HTTP 또는 gRPC의 구체적인 오류 응답</li><li>키-값 명령과 클라이언트 API 형식</li><li>로그 묶음 크기와 큐 제한</li><li>관측 지표와 로깅 라이브러리</li><li>스냅샷, ReadIndex, 멤버 변경의 구현 순서</li></ul><p style="margin-top:10px">가이드는 선택을 대신하지 않고 각 선택이 지켜야 할 안전성 경계를 설명합니다.</p></article>
+        </div>
+
+        <div class="table-wrap" style="margin-bottom:18px">
+          <table>
+            <thead><tr><th>단계</th><th>주로 완성할 파일</th><th>이 단계가 끝나면 할 수 있는 일</th></tr></thead>
+            <tbody>
+              <tr><td>1</td><td><code>types.go</code>, <code>config.go</code>, <code>node.go</code>, <code>memory.go</code></td><td>저장된 상태를 읽어 검증된 팔로워 노드를 만들 수 있습니다.</td></tr>
+              <tr><td>2</td><td><code>timer.go</code>, <code>node.go</code>, <code>clock_test.go</code></td><td>실제 시계와 가짜 시계로 선거·하트비트 타이머를 구동할 수 있습니다.</td></tr>
+              <tr><td>3</td><td><code>election.go</code>, <code>election_test.go</code></td><td>타이머 만료만으로 세 노드가 리더 한 명을 선출합니다.</td></tr>
+              <tr><td>4</td><td><code>log.go</code>, <code>replication.go</code>, <code>replication_test.go</code></td><td>로그를 교정하고 과반 복제된 현재 임기 항목을 커밋합니다.</td></tr>
+              <tr><td>5</td><td><code>storage/file.go</code>, <code>storage/file_test.go</code></td><td>종료 후에도 임기·투표·로그가 남고 손상된 상태를 거절합니다.</td></tr>
+              <tr><td>6</td><td><code>transport/http_client.go</code>, <code>http_server.go</code></td><td>서로 다른 프로세스의 Raft 노드가 실제 RPC를 주고받습니다.</td></tr>
+              <tr><td>7</td><td><code>proposal.go</code>, <code>kv/state_machine.go</code></td><td>쓰기와 읽기를 로그에 넣고 적용 결과를 클라이언트에게 돌려줍니다.</td></tr>
+              <tr><td>8</td><td><code>sim/clock.go</code>, <code>sim/network.go</code>, <code>sim/cluster_test.go</code></td><td>시간과 메시지 순서를 통제하며 같은 실패를 반복할 수 있습니다.</td></tr>
+              <tr><td>9</td><td><code>cmd/raftd/main.go</code></td><td>세 로컬 프로세스를 실행하고 정상적으로 종료할 수 있습니다.</td></tr>
+              <tr><td>10</td><td><code>Containerfile</code>, 실험 스크립트</td><td>Podman에서 프로세스·네트워크 장애를 반복해 확인할 수 있습니다.</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="reading-path" aria-label="전체 구현 흐름">
+          <div><b>1 · 메모리에서</b><p>가짜 시계와 가짜 네트워크를 사용해 선거와 로그 복제를 완성합니다.</p></div>
+          <div><b>2 · 디스크에서</b><p>응답 전에 저장해야 하는 상태를 파일에 기록하고 재시작을 시험합니다.</p></div>
+          <div><b>3 · 실제 프로세스로</b><p>HTTP나 gRPC 전송 계층을 붙이고 컨테이너 세 개를 연결합니다.</p></div>
+          <div><b>4 · 일부러 고장 내기</b><p>리더 종료, 네트워크 단절, 지연, 메시지 역순을 넣고 결과를 확인합니다.</p></div>
+        </div>
+
+        <div class="notice good">
+          <div><strong>첫 번째 완성 목표</strong><p>세 노드 중 하나가 리더가 되고, 클라이언트가 보낸 <code>SET x 1</code> 명령이 과반 노드에 복제된 뒤 세 상태 머신에 같은 순서로 적용되면 됩니다. 리더 한 대나 팔로워 한 대를 종료해도 이미 성공으로 응답한 값은 사라지지 않아야 합니다.</p></div>
+        </div>
+        <div class="notice warn" style="margin-top:14px">
+          <div><strong>코드 블록은 서로 이어지는 골격이지만 완성 저장소 전체는 아닙니다</strong><p>문서는 Raft의 의미를 결정하는 실행 경로와 경계 조건을 빠뜨리지 않도록 구성했습니다. JSON 직렬화, 체크섬 파일 형식, HTTP 클라이언트의 세부 구현처럼 알고리즘과 무관한 보일러플레이트는 함수 계약으로 남겨 둔 곳이 있습니다. 각 단계의 테스트를 통과하면서 그 함수를 채우세요.</p></div>
+        </div>
+        <div class="evidence-key" aria-label="근거 수준 표지">
+          <span class="evidence-badge tested">실행 검증됨</span>
+          <span class="evidence-badge spec">명세 대조됨</span>
+          <span class="evidence-badge contract">구현 계약</span>
+        </div>
+        <div class="verification-log">
+          <div class="verification-row"><b>실행 검증됨</b><p>선거 타이머 재설정과 무작위 범위, 하트비트가 뒤쪽 로그를 지우지 않는 조건, 충돌 로그 교체, 커밋된 로그 보호, 현재 임기 커밋 제한, 늦은 응답 방어, 복구 로그 검증을 임시 Go 모듈에서 실행했습니다.</p></div>
+          <div class="verification-row"><b>실행 환경</b><p><code>go1.27.0 darwin/arm64</code>에서 2026-09-10에 <code>go test -race ./...</code>와 <code>go vet ./...</code>가 통과했습니다. 처음에는 테스트의 시간 단위를 잘못 가정해 실패했고, 200을 200ms로 고친 뒤 통과했습니다.</p></div>
+          <div class="verification-row"><b>명세 대조됨</b><p>투표 최신성, 모든 RPC의 더 큰 임기 처리, <code>prevLogIndex/prevLogTerm</code>, 충돌한 뒤쪽 로그 삭제, 현재 임기 항목만 복제 수로 직접 커밋하는 조건은 Raft 확장 논문의 Figure 2와 대조했습니다.</p></div>
+          <div class="verification-row"><b>구현 계약</b><p>상태 파일의 직렬화 형식, 체크섬, HTTP 오류 형식, 명령 인코딩, 키-값 연산 자료형은 사용자가 직접 결정합니다. 문서는 이 구현들이 지켜야 할 원자성, 크기 제한, 재시도 계약만 고정합니다.</p></div>
+          <div class="verification-row"><b>아직 실행하지 않음</b><p>실제 Podman 명령, 전원 장애 수준의 디스크 내구성, 전체 3노드 HTTP 클러스터, 스냅샷, 멤버 변경은 이 환경에서 실행 검증하지 않았습니다. 해당 절은 공식 문서와 Raft 명세에 따른 절차입니다.</p></div>
+        </div>
+
+        <h3 style="margin-top:24px">이 문서에서 자주 쓰는 말</h3>
+        <dl class="term-list">
+          <div class="term-item"><dt>임기(term)</dt><dd>선거가 한 번 진행되는 논리적인 세대 번호입니다. 새 선거가 시작될 때 증가하며, 절대로 줄어들지 않습니다.</dd></div>
+          <div class="term-item"><dt>팔로워(follower)</dt><dd>평소에는 리더의 요청을 기다리고, 리더가 오랫동안 보이지 않으면 선거를 시작하는 노드입니다.</dd></div>
+          <div class="term-item"><dt>후보(candidate)</dt><dd>새 임기를 시작하고 자신에게 투표한 뒤 다른 노드에 표를 요청하는 상태입니다.</dd></div>
+          <div class="term-item"><dt>리더(leader)</dt><dd>클라이언트 명령을 받아 로그에 추가하고 다른 노드로 복제하는 노드입니다.</dd></div>
+          <div class="term-item"><dt>커밋(commit)</dt><dd>앞으로 어떤 정상적인 리더가 선출되더라도 해당 로그 항목이 사라지지 않는다고 판단한 상태입니다.</dd></div>
+          <div class="term-item"><dt>적용(apply)</dt><dd>커밋된 로그 명령을 실제 키-값 저장소와 같은 상태 머신에 순서대로 반영하는 일입니다.</dd></div>
+          <div class="term-item"><dt>과반(quorum)</dt><dd>전체 노드의 절반보다 많은 수입니다. 세 노드에서는 두 노드, 다섯 노드에서는 세 노드입니다.</dd></div>
+          <div class="term-item"><dt>안전성(safety)</dt><dd>네트워크가 느리거나 끊겨도 서로 다른 명령을 같은 로그 위치에 적용하지 않는 성질입니다.</dd></div>
+        </dl>
+
+        <h3 style="margin-top:24px">끝까지 지켜야 하는 다섯 가지 약속</h3>
+        <div class="grid cols-3">
+          <article class="panel state-card"><span class="state-code">S1</span><h3>한 임기에는 리더가 한 명뿐입니다</h3><p>같은 임기 번호를 가진 리더가 두 명 관측되면 구현에 오류가 있는 것입니다.</p></article>
+          <article class="panel state-card"><span class="state-code">S2</span><h3>리더는 자기 로그를 지우지 않습니다</h3><p>리더는 자신의 로그 뒤에 새 항목을 덧붙일 뿐, 이미 가진 항목을 덮어쓰지 않습니다.</p></article>
+          <article class="panel state-card"><span class="state-code">S3</span><h3>같은 위치와 임기는 같은 앞부분을 뜻합니다</h3><p>두 로그가 같은 색인과 임기의 항목을 가지고 있다면 그 위치까지의 로그도 같아야 합니다.</p></article>
+          <article class="panel state-card"><span class="state-code">S4</span><h3>커밋된 항목은 이후 리더에게 남습니다</h3><p>한번 커밋된 항목은 더 높은 임기에서 선출되는 모든 리더의 로그에 들어 있어야 합니다.</p></article>
+          <article class="panel state-card"><span class="state-code">S5</span><h3>같은 위치에 다른 명령을 적용하지 않습니다</h3><p>어느 노드가 색인 <code>i</code>의 명령을 적용했다면 다른 노드도 같은 위치에 같은 명령을 적용해야 합니다.</p></article>
+          <article class="panel state-card"><span class="state-code">시간</span><h3>시간은 진행 속도만 바꿉니다</h3><p><code>broadcastTime ≪ electionTimeout ≪ MTBF</code>가 되도록 잡습니다. 시간 설정이 틀려도 안전성은 깨지지 않아야 합니다.</p></article>
+        </div>
+      </section>
+
+      <section id="bench">
+        <div class="section-head">
+          <span class="section-index">코드를 쓰기 전에 한 번 보기</span>
+          <h2>정상적인 쓰기가 끝나는 과정을 눈으로 익힙니다</h2>
+          <p class="section-deck">먼저 ‘정상 선거·쓰기’를 자동 재생해 보세요. 그다음 고립된 리더와 이전 임기 커밋 시나리오를 보면 뒤에서 구현할 조건이 왜 필요한지 훨씬 쉽게 이해할 수 있습니다.</p>
+        </div>
+
+        <div class="lab" aria-label="인터랙티브 Raft 시나리오">
+          <div class="lab-bar">
+            <div class="scenario-tabs" role="tablist" aria-label="Raft 시나리오">
+              <button class="scenario-button" type="button" role="tab" aria-selected="true" data-scenario="write">정상 선거와 쓰기</button>
+              <button class="scenario-button" type="button" role="tab" aria-selected="false" data-scenario="partition">리더가 고립됐을 때</button>
+              <button class="scenario-button" type="button" role="tab" aria-selected="false" data-scenario="oldterm">이전 임기의 로그</button>
+              <button class="scenario-button" type="button" role="tab" aria-selected="false" data-scenario="split">표가 갈렸을 때</button>
+            </div>
+            <div class="step-controls">
+              <button class="step-button" id="prevStep" type="button">← 이전</button>
+              <button class="step-button" id="nextStep" type="button">다음 →</button>
+              <button class="step-button" id="playStep" type="button" aria-pressed="false">자동 재생</button>
+            </div>
+          </div>
+          <div class="lab-summary" aria-live="polite">
+            <div><h3 id="frameTitle">처음에는 모두 팔로워입니다</h3><p id="frameNote">각 노드는 서로 다른 선거 대기 시간을 뽑고 리더의 연락을 기다립니다.</p></div>
+            <div class="counter" id="frameCounter">1 / 6 단계</div>
+          </div>
+          <div class="cluster-wrap">
+            <svg class="cluster-svg" id="clusterSvg" viewBox="0 0 900 410" role="img" aria-labelledby="clusterTitle clusterDesc">
+              <title id="clusterTitle">Raft 3노드 상태</title>
+              <desc id="clusterDesc">현재 단계에서 각 노드의 역할과 임기, 로그, 노드 사이의 메시지를 보여줍니다.</desc>
+            </svg>
+          </div>
+          <div class="viz-legend" aria-label="역할 범례">
+            <span class="legend-item"><span class="legend-mark leader"></span>L · 리더</span>
+            <span class="legend-item"><span class="legend-mark candidate"></span>C · 후보</span>
+            <span class="legend-item"><span class="legend-mark"></span>F · 팔로워</span>
+            <span class="legend-item"><span class="legend-mark partition"></span>네트워크 단절</span>
+            <span class="legend-item">노드 색: n1 파랑 · n2 주황 · n3 청록</span>
+          </div>
+          <div class="event-strip"><div class="event-label">지금 오간 메시지</div><div class="event-text" id="eventText">각 노드의 선거 타이머가 흐르고 있습니다.</div></div>
+          <div class="state-table-wrap">
+            <table aria-label="현재 노드 상태 표">
+              <thead><tr><th>노드</th><th>역할</th><th>임기</th><th>로그(색인:임기)</th><th>커밋</th><th>적용</th><th>상태</th></tr></thead>
+              <tbody id="stateTable"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="notice warn" style="margin-top:14px">
+          <div><strong>이 그림은 이해를 돕는 도구입니다</strong><p>그림에서 잘 움직인다고 실제 구현이 맞는 것은 아닙니다. 실제 코드는 메시지를 중복하거나 순서를 뒤집을 수 있는 결정적 시뮬레이터와 재시작 테스트로 검증합니다.</p></div>
+        </div>
+      </section>
+
+      <section id="skeleton">
+        <div class="section-head">
+          <span class="section-index">1단계</span>
+          <h2>Go 프로젝트의 뼈대와 자료형부터 만듭니다</h2>
+          <p class="section-deck">아직 네트워크나 파일 저장은 붙이지 않습니다. 먼저 Raft의 상태를 메모리 안에서 표현하고, 테스트가 상태 전이를 직접 관찰할 수 있게 만듭니다.</p>
+        </div>
+
+        <article class="build-step">
+          <div class="build-no">01</div>
+          <div>
+            <h3>모듈과 디렉터리를 준비합니다</h3>
+            <p>핵심 알고리즘과 운영 코드를 분리하면 테스트에서 가짜 시계와 가짜 네트워크를 끼워 넣기 쉽습니다.</p>
+            <div class="codebox">
+              <div class="code-cap"><span>프로젝트 시작</span><button class="copy-button" type="button">복사</button></div>
+<pre><code>mkdir raft-lab &amp;&amp; cd raft-lab
+go mod init example.com/raft-lab
+mkdir -p cmd/raftd internal/{raft,storage,transport,sim,kv}
+touch cmd/raftd/main.go
+
+touch internal/raft/{node.go,types.go,log.go,election.go,replication.go}
+touch internal/raft/{node_test.go,election_test.go,replication_test.go}</code></pre>
+            </div>
+            <div class="step-grid">
+              <div class="step-box"><h4><code>internal/raft</code></h4><p>순수한 상태 전이와 Raft 규칙을 둡니다. HTTP와 파일 형식은 이 패키지가 몰라도 됩니다.</p></div>
+              <div class="step-box"><h4><code>internal/sim</code></h4><p>가짜 시계, 가짜 네트워크, 메시지 중복과 단절을 구현합니다.</p></div>
+              <div class="step-box"><h4><code>internal/storage</code></h4><p>두 번째 단계에서 메모리 저장소를 만들고, 나중에 파일 저장소를 추가합니다.</p></div>
+              <div class="step-box"><h4><code>cmd/raftd</code></h4><p>설정과 실제 전송 계층을 조립하는 실행 파일입니다. 핵심 알고리즘을 이곳에 넣지 않습니다.</p></div>
+            </div>
+          </div>
+        </article>
+
+        <article class="build-step" style="margin-top:18px">
+          <div class="build-no">02</div>
+          <div>
+            <h3>역할, 로그 항목, 노드 상태를 정의합니다</h3>
+            <p><code>currentTerm</code>, <code>votedFor</code>, <code>log</code>는 나중에 디스크에 저장해야 하는 상태입니다. 반면 <code>commitIndex</code>와 <code>lastApplied</code>는 실행 중에 다시 알아낼 수 있습니다.</p>
+            <div class="grid cols-2">
+              <div class="codebox">
+                <div class="code-cap"><span>internal/raft/types.go</span><button class="copy-button" type="button">복사</button></div>
+<pre><code>package raft
+
+type NodeID string
+
+type Role uint8
+const (
+    Follower Role = iota
+    Candidate
+    Leader
+)
+
+func (r Role) String() string {
+    switch r {
+    case Follower: return "follower"
+    case Candidate: return "candidate"
+    case Leader: return "leader"
+    default: return "unknown"
+    }
+}
+
+type EntryKind uint8
+const (
+    CommandEntry EntryKind = iota
+    NoopEntry
+)
+
+type Entry struct {
+    Index   uint64
+    Term    uint64
+    Kind    EntryKind
+    Command []byte
+}
+
+type HardState struct {
+    CurrentTerm uint64
+    VotedFor    NodeID
+}
+
+type RequestVoteRequest struct {
+    Term         uint64
+    CandidateID  NodeID
+    LastLogIndex uint64
+    LastLogTerm  uint64
+}
+type RequestVoteResponse struct {
+    Term        uint64
+    VoteGranted bool
+}
+
+type Result struct {
+    Value []byte
+    Err   error
+}
+type voteResult struct { res RequestVoteResponse; err error }
+type appendResult struct { res AppendEntriesResponse; err error }
+
+// 네트워크와 외부 고루틴은 아래 사건만 큐에 넣습니다.
+type Event interface{}
+type voteRequestEvent struct {
+    req RequestVoteRequest
+    reply chan voteResult
+}
+type voteResponseEvent struct { from NodeID; res RequestVoteResponse }
+type appendRequestEvent struct {
+    req AppendEntriesRequest
+    reply chan appendResult
+}
+type appendResponseEvent struct { from NodeID; res AppendEntriesResponse }
+type appendSendFailedEvent struct { to NodeID; requestID uint64; err error }
+type proposalEvent struct { command []byte; reply chan Result }
+type statusRequestEvent struct { reply chan Status }
+type Applied struct {
+    Index  uint64
+    Result Result
+}
+
+type PeerStatus struct {
+    Next  uint64 `json:"next"`
+    Match uint64 `json:"match"`
+}
+type Status struct {
+    ID           NodeID                `json:"node_id"`
+    Role         string                `json:"role"`
+    Term         uint64                `json:"term"`
+    Leader       NodeID                `json:"leader_id"`
+    VotedFor     NodeID                `json:"voted_for"`
+    CommitIndex  uint64                `json:"commit_index"`
+    LastApplied  uint64                `json:"last_applied"`
+    LastLogIndex uint64                `json:"last_log_index"`
+    LastLogTerm  uint64                `json:"last_log_term"`
+    Peers        map[NodeID]PeerStatus `json:"peers,omitempty"`
+}
+
+type NotLeaderError struct { Leader NodeID }
+func (e NotLeaderError) Error() string { return "이 노드는 리더가 아닙니다" }
+
+type replicationAttempt struct {
+    RequestID  uint64
+    MatchIndex uint64 // 보낸 요청이 성공하면 확인되는 마지막 색인입니다.
+}
+
+type LogMutation struct {
+    TruncateFrom uint64 // 0이면 자르지 않습니다.
+    Append       []Entry
+}
+
+func (m LogMutation) Changed() bool {
+    return m.TruncateFrom != 0 || len(m.Append) != 0
+}
+
+type Storage interface {
+    Load() (HardState, []Entry, error)
+    // nil을 반환하면 재시작 뒤에도 두 변경이 함께 보여야 합니다.
+    Save(HardState, LogMutation) error
+}</code></pre>
+              </div>
+              <div class="codebox">
+                <div class="code-cap"><span>internal/raft/node.go</span><button class="copy-button" type="button">복사</button></div>
+<pre><code>type Node struct {
+    cfg    Config
+    id     NodeID
+    voters []NodeID
+    role   Role
+    leader NodeID
+
+    hard HardState
+    log  []Entry
+
+    commitIndex   uint64
+    lastApplied    uint64
+    applyScheduled uint64
+    appliedResults map[uint64]Result
+    applyQueue     []Entry
+    leaderReady    bool
+
+    nextIndex  map[NodeID]uint64
+    matchIndex map[NodeID]uint64
+    inflight   map[NodeID]replicationAttempt
+    votes      map[NodeID]bool
+    requestSeq uint64
+
+    electionTimer  Timer
+    heartbeatTimer Timer
+
+    inbox   chan Event
+    done    chan struct{}
+    runCtx  context.Context
+    pending map[uint64][]chan Result
+    deps    Dependencies
+}</code></pre>
+              </div>
+            </div>
+            <div class="grid cols-2" style="margin-top:14px">
+              <div class="codebox">
+                <div class="code-cap"><span>외부와 주고받는 값은 깊은 복사본으로 만들기</span><button class="copy-button" type="button">복사</button></div>
+<pre><code>func cloneEntries(in []Entry) []Entry {
+    out := make([]Entry, len(in))
+    for i, entry := range in {
+        out[i] = entry
+        out[i].Command = append([]byte(nil), entry.Command...)
+    }
+    return out
+}
+
+func cloneResult(in Result) Result {
+    return Result{
+        Value: append([]byte(nil), in.Value...),
+        Err: in.Err,
+    }
+}
+
+func (n *Node) entriesBetween(first, last uint64) []Entry {
+    if first == 0 || first &gt; last || last &gt; n.lastLogIndex() {
+        panic("적용할 로그 범위가 올바르지 않습니다")
+    }
+    return cloneEntries(n.log[first-1:last])
+}</code></pre>
+              </div>
+              <div class="codebox">
+                <div class="code-cap"><span>복구한 하드 상태와 로그 검증하기</span><button class="copy-button" type="button">복사</button></div>
+<pre><code>func (n *Node) validateRecoveredState() error {
+    if n.hard.VotedFor != "" &amp;&amp; !contains(n.voters, n.hard.VotedFor) {
+        return errors.New("저장된 투표 대상이 구성에 없습니다")
+    }
+    for i, entry := range n.log {
+        expected := uint64(i + 1)
+        if entry.Index != expected {
+            return fmt.Errorf("로그 색인 %d가 필요하지만 %d가 있습니다", expected, entry.Index)
+        }
+        if entry.Term == 0 || entry.Term &gt; n.hard.CurrentTerm {
+            return fmt.Errorf("로그 %d의 임기가 올바르지 않습니다", entry.Index)
+        }
+        if entry.Kind == NoopEntry &amp;&amp; len(entry.Command) != 0 {
+            return fmt.Errorf("빈 로그 %d에 명령이 들어 있습니다", entry.Index)
+        }
+    }
+    return nil
+}</code></pre>
+              </div>
+            </div>
+            <div class="exit-gate"><strong>다음 단계로 넘어가기 전에</strong><code>go test ./...</code>가 통과하고, 빈 로그의 마지막 색인과 임기를 각각 0으로 반환하는 테스트를 작성하세요. 과반 계산도 <code>3→2, 4→3, 5→3</code>이 되는지 확인합니다. 잘못된 로그 색인과 현재 임기보다 큰 로그 임기도 생성자가 거절해야 합니다.</div>
+          </div>
+        </article>
+
+        <article class="build-step" style="margin-top:18px">
+          <div class="build-no">03</div>
+          <div>
+            <h3>설정값을 검증하고 노드를 한 곳에서 초기화합니다</h3>
+            <p>타이머와 맵을 여기저기에서 따로 만들면 단일 노드 테스트와 실제 실행의 초기 상태가 달라지기 쉽습니다. 생성자는 필요한 의존성을 모두 받고, 잘못된 시간 설정이나 중복 노드 ID를 시작 전에 거절해야 합니다.</p>
+            <div class="grid cols-2">
+              <div class="codebox">
+                <div class="code-cap"><span>설정과 검증</span><button class="copy-button" type="button">복사</button></div>
+<pre><code>func contains(ids []NodeID, want NodeID) bool {
+    for _, id := range ids {
+        if id == want { return true }
+    }
+    return false
+}
+
+func unique(ids []NodeID) map[NodeID]struct{} {
+    out := make(map[NodeID]struct{}, len(ids))
+    for _, id := range ids { out[id] = struct{}{} }
+    return out
+}
+
+type Config struct {
+    ID                 NodeID
+    Voters             []NodeID
+    HeartbeatInterval  time.Duration
+    ElectionTimeoutMin time.Duration
+    ElectionTimeoutMax time.Duration
+    InboxSize          int
+    MaxAppendEntries   int
+}
+
+func (c Config) Validate() error {
+    if c.ID == "" || !contains(c.Voters, c.ID) {
+        return errors.New("자기 ID가 투표자 목록에 없습니다")
+    }
+    if len(unique(c.Voters)) != len(c.Voters) {
+        return errors.New("투표자 ID가 중복되었습니다")
+    }
+    if c.HeartbeatInterval &lt;= 0 ||
+        c.HeartbeatInterval &gt;= c.ElectionTimeoutMin ||
+        c.ElectionTimeoutMin &gt;= c.ElectionTimeoutMax {
+        return errors.New("타이머 간격이 올바르지 않습니다")
+    }
+    if c.InboxSize &lt; 1 || c.MaxAppendEntries &lt; 1 {
+        return errors.New("큐와 로그 묶음 크기는 1 이상이어야 합니다")
+    }
+    return nil
+}
+
+type Dependencies struct {
+    Clock       Clock
+    Random      Random
+    // 기본 구현에서는 동기 저장소를 사용합니다. Save 중에는 이벤트 루프가
+    // 잠시 멈추지만, 응답보다 저장이 앞선다는 순서를 가장 단순하게 지킵니다.
+    Storage     Storage
+    Transport   Transport
+    ApplyCh   chan&lt;- []Entry
+    AppliedCh &lt;-chan Applied
+}</code></pre>
+              </div>
+              <div class="codebox">
+                <div class="code-cap"><span>노드 생성자</span><button class="copy-button" type="button">복사</button></div>
+<pre><code>func NewNode(cfg Config, deps Dependencies) (*Node, error) {
+    if err := cfg.Validate(); err != nil {
+        return nil, err
+    }
+    if deps.Clock == nil || deps.Random == nil || deps.Storage == nil ||
+        deps.Transport == nil || deps.ApplyCh == nil || deps.AppliedCh == nil {
+        return nil, errors.New("Raft 실행에 필요한 의존성이 빠졌습니다")
+    }
+    hard, entries, err := deps.Storage.Load()
+    if err != nil {
+        return nil, fmt.Errorf("저장소 읽기: %w", err)
+    }
+
+    n := &amp;Node{
+        cfg:        cfg,
+        id:         cfg.ID,
+        voters:     append([]NodeID(nil), cfg.Voters...),
+        role:       Follower,
+        hard:       hard,
+        log:        append([]Entry(nil), entries...),
+        nextIndex:  make(map[NodeID]uint64),
+        matchIndex: make(map[NodeID]uint64),
+        inflight:   make(map[NodeID]replicationAttempt),
+        votes:      make(map[NodeID]bool),
+        pending:    make(map[uint64][]chan Result),
+        appliedResults: make(map[uint64]Result),
+        inbox:      make(chan Event, cfg.InboxSize),
+        done:       make(chan struct{}),
+        deps:       deps,
+    }
+    if err := n.validateRecoveredState(); err != nil {
+        return nil, err
+    }
+    n.applyScheduled = n.lastApplied
+    return n, nil
+}</code></pre>
+              </div>
+            </div>
+            <div class="codebox" style="margin-top:14px">
+              <div class="code-cap"><span>테스트에 먼저 사용할 메모리 저장소</span><button class="copy-button" type="button">복사</button></div>
+<pre><code>type MemoryStorage struct {
+    mu      sync.Mutex
+    hard    HardState
+    entries []Entry
+}
+
+func (s *MemoryStorage) Load() (HardState, []Entry, error) {
+    s.mu.Lock()
+    defer s.mu.Unlock()
+    return s.hard, cloneEntries(s.entries), nil
+}
+
+func (s *MemoryStorage) Save(hard HardState, m LogMutation) error {
+    s.mu.Lock()
+    defer s.mu.Unlock()
+
+    next := cloneEntries(s.entries)
+    if m.TruncateFrom != 0 {
+        if m.TruncateFrom &gt; uint64(len(next))+1 {
+            return errors.New("로그 절단 위치가 범위를 벗어났습니다")
+        }
+        next = next[:m.TruncateFrom-1]
+    }
+    next = append(next, cloneEntries(m.Append)...)
+    s.hard, s.entries = hard, next
+    return nil
+}</code></pre>
+              <div class="code-note"><code>cloneEntries</code>는 슬라이스와 각 명령 바이트를 복사해야 합니다. 테스트 코드가 저장소 내부 메모리를 우연히 함께 고치지 못하게 하기 위해서입니다.</div>
+            </div>
+            <div class="notice warn" style="margin-top:14px"><div><strong>시간값은 예시를 그대로 믿지 말고 환경에서 측정하세요</strong><p>로컬 실습은 하트비트 100ms, 선거 대기 시간 500~900ms처럼 넉넉하게 시작할 수 있습니다. 실제 배포에서는 RPC 왕복과 디스크 동기화의 상위 지연을 측정하고, 가장 짧은 선거 대기 시간이 정상적인 브로드캐스트보다 충분히 길도록 잡아야 합니다.</p></div></div>
+            <div class="exit-gate"><strong>다음 단계로 넘어가기 전에</strong>잘못된 타이머 범위, 중복 투표자, 자기 ID 누락을 생성자가 거절하는지 테스트하세요. 빈 저장소와 기존 로그가 있는 저장소에서 각각 동일한 초기 팔로워 상태가 만들어지는지도 확인합니다.</div>
+          </div>
+        </article>
+      </section>
+
+      <section id="loop">
+        <div class="section-head">
+          <span class="section-index">2단계</span>
+          <h2>타이머와 상태 변경을 하나의 이벤트 루프에서 구동합니다</h2>
+          <p class="section-deck">Raft 상태를 여러 고루틴이 동시에 고치게 만들면 어떤 응답이 어느 상태를 기준으로 처리됐는지 추적하기 어렵습니다. 타이머 채널과 외부 사건을 한 고루틴이 직접 선택하게 만들면 상태 전이 순서가 분명해집니다.</p>
+        </div>
+
+        <article class="build-step">
+          <div class="build-no">04</div>
+          <div>
+            <h3>실제 시계와 가짜 시계가 같은 인터페이스를 사용하게 합니다</h3>
+            <p><code>time.After</code>를 함수마다 직접 만들면 테스트가 실제 시간을 기다려야 하고, 취소된 타이머가 얼마나 남았는지도 알기 어렵습니다. 노드는 <code>Clock</code>만 알고 실제 시간은 어댑터가 담당하게 만드세요.</p>
+            <div class="grid cols-2">
+              <div class="codebox">
+                <div class="code-cap"><span>시계와 타이머 인터페이스</span><button class="copy-button" type="button">복사</button></div>
+<pre><code>type Timer interface {
+    C() &lt;-chan time.Time
+    Stop() bool
+}
+
+type Clock interface {
+    NewTimer(time.Duration) Timer
+}
+
+type Random interface {
+    Int63n(int64) int64
+}
+
+type realClock struct{}
+type realTimer struct{ inner *time.Timer }
+
+func NewRealClock() Clock { return realClock{} }
+
+func (realClock) NewTimer(d time.Duration) Timer {
+    return &amp;realTimer{inner: time.NewTimer(d)}
+}
+func (t *realTimer) C() &lt;-chan time.Time { return t.inner.C }
+func (t *realTimer) Stop() bool          { return t.inner.Stop() }</code></pre>
+              </div>
+              <div class="codebox">
+                <div class="code-cap"><span>기존 타이머를 안전하게 멈추기</span><button class="copy-button" type="button">복사</button></div>
+<pre><code>func stopTimer(t Timer) {
+    if t == nil || t.Stop() {
+        return
+    }
+    // 이미 발화했지만 아직 읽지 않은 값이 있으면 비웁니다.
+    select {
+    case &lt;-t.C():
+    default:
+    }
+}
+
+func timerC(t Timer) &lt;-chan time.Time {
+    if t == nil {
+        return nil // select에서 비활성화됩니다.
+    }
+    return t.C()
+}</code></pre>
+              </div>
+            </div>
+            <div class="notice warn" style="margin-top:14px"><div><strong>한 타이머를 여러 고루틴에서 동시에 멈추고 다시 시작하지 마세요</strong><p>위 코드는 타이머의 소유자가 이벤트 루프 하나라는 전제에서 사용합니다. 다른 고루틴은 타이머를 직접 건드리지 않고 이벤트만 큐에 넣어야 합니다.</p></div></div>
+          </div>
+        </article>
+
+        <article class="build-step" style="margin-top:18px">
+          <div class="build-no">05</div>
+          <div>
+            <h3>선거 타이머와 하트비트 타이머를 서로 분리합니다</h3>
+            <p>팔로워와 후보는 선거 타이머를 사용합니다. 리더는 선거 타이머를 멈추고 하트비트 타이머를 사용합니다. 선거 대기 시간은 새로 설정할 때마다 범위 안에서 다시 뽑습니다.</p>
+            <div class="grid cols-2">
+              <div class="codebox">
+                <div class="code-cap"><span>대기 시간 추첨과 타이머 설정</span><button class="copy-button" type="button">복사</button></div>
+<pre><code>func (n *Node) nextElectionTimeout() time.Duration {
+    min := n.cfg.ElectionTimeoutMin
+    span := n.cfg.ElectionTimeoutMax - min
+    if span &lt;= 0 {
+        return min
+    }
+    // Int63n의 입력과 출력은 time.Duration의 내부 단위인 나노초입니다.
+    return min + time.Duration(n.deps.Random.Int63n(int64(span)))
+}
+
+func (n *Node) armElectionTimer() {
+    stopTimer(n.electionTimer)
+    n.electionTimer = n.deps.Clock.NewTimer(n.nextElectionTimeout())
+}
+
+func (n *Node) armHeartbeatTimer() {
+    stopTimer(n.heartbeatTimer)
+    n.heartbeatTimer = n.deps.Clock.NewTimer(n.cfg.HeartbeatInterval)
+}
+
+func (n *Node) stopAllTimers() {
+    stopTimer(n.electionTimer)
+    stopTimer(n.heartbeatTimer)
+    n.electionTimer, n.heartbeatTimer = nil, nil
+}</code></pre>
+              </div>
+              <div class="codebox">
+                <div class="code-cap"><span>이벤트 루프에서 타이머를 직접 선택하기</span><button class="copy-button" type="button">복사</button></div>
+<pre><code>func (n *Node) Run(ctx context.Context) error {
+    n.runCtx = ctx
+    n.armElectionTimer()
+    defer n.stopAllTimers()
+    defer close(n.done)
+
+    for {
+        applyBatch := n.nextApplyBatch()
+        var applyOut chan&lt;- []Entry
+        if len(applyBatch) != 0 {
+            applyOut = n.deps.ApplyCh
+        }
+
+        select {
+        case &lt;-ctx.Done():
+            return ctx.Err()
+
+        case applyOut &lt;- applyBatch:
+            n.markApplyBatchSent(len(applyBatch))
+
+        case &lt;-timerC(n.electionTimer):
+            n.electionTimer = nil
+            if n.role != Leader {
+                if err := n.startElection(); err != nil {
+                    return err
+                }
+            }
+
+        case &lt;-timerC(n.heartbeatTimer):
+            n.heartbeatTimer = nil
+            if n.role == Leader {
+                n.broadcastAppendEntries()
+                n.armHeartbeatTimer()
+            }
+
+        case applied := &lt;-n.deps.AppliedCh:
+            n.handleApplied(applied)
+            n.assertInvariants()
+
+        case ev := &lt;-n.inbox:
+            if err := n.handle(ev); err != nil {
+                // 디스크 저장이나 내부 상태 전이가 실패하면 노드를 멈춥니다.
+                // 계속 응답하면 안전성을 보장할 수 없습니다.
+                return err
+            }
+            n.assertInvariants()
+        }
+    }
+}</code></pre>
+              </div>
+            </div>
+            <div class="grid cols-2" style="margin-top:14px">
+              <div class="codebox">
+                <div class="code-cap"><span>이벤트 종류를 실제 처리 함수에 연결하기</span><button class="copy-button" type="button">복사</button></div>
+<pre><code>func (n *Node) handle(ev Event) error {
+    switch e := ev.(type) {
+    case voteRequestEvent:
+        res, err := n.handleRequestVote(e.req)
+        e.reply &lt;- voteResult{res: res, err: err}
+        return err
+    case voteResponseEvent:
+        return n.handleRequestVoteResponse(e.from, e.res)
+    case appendRequestEvent:
+        res, err := n.handleAppendEntries(e.req)
+        e.reply &lt;- appendResult{res: res, err: err}
+        return err
+    case appendResponseEvent:
+        return n.handleAppendEntriesResponse(e.from, e.res)
+    case appendSendFailedEvent:
+        return n.handleAppendSendFailed(e)
+    case proposalEvent:
+        return n.handleProposal(e)
+    case statusRequestEvent:
+        e.reply &lt;- n.statusSnapshot()
+        return nil
+    default:
+        return fmt.Errorf("알 수 없는 이벤트 %T", ev)
+    }
+}</code></pre>
+              </div>
+              <div class="codebox">
+                <div class="code-cap"><span>외부 고루틴이 이벤트 루프에 요청 전달하기</span><button class="copy-button" type="button">복사</button></div>
+<pre><code>func (n *Node) DeliverRequestVote(ctx context.Context,
+    req RequestVoteRequest) (RequestVoteResponse, error) {
+    reply := make(chan voteResult, 1)
+    ev := voteRequestEvent{req: req, reply: reply}
+    select {
+    case n.inbox &lt;- ev:
+    case &lt;-ctx.Done():
+        return RequestVoteResponse{}, ctx.Err()
+    case &lt;-n.done:
+        return RequestVoteResponse{}, errors.New("Raft 노드가 중단되었습니다")
+    }
+    select {
+    case got := &lt;-reply:
+        return got.res, got.err
+    case &lt;-ctx.Done():
+        return RequestVoteResponse{}, ctx.Err()
+    case &lt;-n.done:
+        return RequestVoteResponse{}, errors.New("Raft 노드가 중단되었습니다")
+    }
+}
+
+func (n *Node) DeliverAppendEntries(ctx context.Context,
+    req AppendEntriesRequest) (AppendEntriesResponse, error) {
+    reply := make(chan appendResult, 1)
+    ev := appendRequestEvent{req: req, reply: reply}
+    select {
+    case n.inbox &lt;- ev:
+    case &lt;-ctx.Done():
+        return AppendEntriesResponse{}, ctx.Err()
+    case &lt;-n.done:
+        return AppendEntriesResponse{}, errors.New("Raft 노드가 중단되었습니다")
+    }
+    select {
+    case got := &lt;-reply:
+        return got.res, got.err
+    case &lt;-ctx.Done():
+        return AppendEntriesResponse{}, ctx.Err()
+    case &lt;-n.done:
+        return AppendEntriesResponse{}, errors.New("Raft 노드가 중단되었습니다")
+    }
+}
+
+func (n *Node) Propose(ctx context.Context, command []byte) (Result, error) {
+    reply := make(chan Result, 1)
+    ev := proposalEvent{command: append([]byte(nil), command...), reply: reply}
+    select {
+    case n.inbox &lt;- ev:
+    case &lt;-ctx.Done():
+        return Result{}, ctx.Err()
+    case &lt;-n.done:
+        return Result{}, errors.New("Raft 노드가 중단되었습니다")
+    }
+    select {
+    case result := &lt;-reply:
+        return result, result.Err
+    case &lt;-ctx.Done():
+        return Result{}, ctx.Err()
+    case &lt;-n.done:
+        return Result{}, errors.New("Raft 노드가 중단되었습니다")
+    }
+}
+
+func (n *Node) Status(ctx context.Context) (Status, error) {
+    reply := make(chan Status, 1)
+    select {
+    case n.inbox &lt;- statusRequestEvent{reply: reply}:
+    case &lt;-ctx.Done(): return Status{}, ctx.Err()
+    case &lt;-n.done: return Status{}, errors.New("Raft 노드가 중단되었습니다")
+    }
+    select {
+    case status := &lt;-reply: return status, nil
+    case &lt;-ctx.Done(): return Status{}, ctx.Err()
+    case &lt;-n.done: return Status{}, errors.New("Raft 노드가 중단되었습니다")
+    }
+}</code></pre>
+              </div>
+            </div>
+            <p style="margin-top:12px">리더가 된 순간에는 하트비트 타이머를 기다리지 말고 첫 <code>AppendEntries</code>를 즉시 보냅니다. 이후에만 일정한 하트비트 간격을 사용합니다. 클라이언트 명령이 들어오면 다음 하트비트를 기다리지 않고 곧바로 복제를 시작합니다.</p>
+            <figure class="timeline-wrap" style="margin-top:14px">
+              <svg viewBox="0 0 900 235" role="img" aria-label="하트비트를 받은 뒤 옛 선거 타이머 만료 시각은 무시되고 새 타이머 만료 시각에 선거가 시작되는 시간축">
+                <line class="axis" x1="70" y1="116" x2="845" y2="116"></line>
+                <line class="tick" x1="70" y1="103" x2="70" y2="129"></line>
+                <line class="tick" x1="380" y1="103" x2="380" y2="129"></line>
+                <line class="tick" x1="458" y1="103" x2="458" y2="129"></line>
+                <line class="tick" x1="768" y1="103" x2="768" y2="129"></line>
+                <line class="old" x1="70" y1="72" x2="458" y2="72"></line>
+                <line class="fresh" x1="380" y1="158" x2="768" y2="158"></line>
+                <circle cx="70" cy="72" r="6" fill="var(--danger)"></circle>
+                <circle cx="380" cy="158" r="6" fill="var(--teal)"></circle>
+                <circle cx="768" cy="158" r="7" fill="var(--teal)"></circle>
+                <text x="70" y="147" text-anchor="middle" font-size="12">0ms</text>
+                <text x="380" y="147" text-anchor="middle" font-size="12">400ms</text>
+                <text x="458" y="147" text-anchor="middle" font-size="12">500ms</text>
+                <text x="768" y="147" text-anchor="middle" font-size="12">900ms</text>
+                <text class="mono" x="70" y="44" font-size="12">처음 뽑은 500ms</text>
+                <text class="mono" x="380" y="187" text-anchor="middle" font-size="12">현재 임기 리더의 연락</text>
+                <text class="mono" x="458" y="44" text-anchor="middle" font-size="12">옛 만료 시각 · 선거 없음</text>
+                <text class="mono" x="768" y="187" text-anchor="middle" font-size="12">새 500ms 만료 · 선거 시작</text>
+                <text x="452" y="222" text-anchor="middle" font-size="13">400ms에 타이머를 다시 설정했으므로 새 기준점에서 500ms를 더 기다립니다.</text>
+              </svg>
+              <figcaption>타이머 재설정은 기존 만료 시각을 연장하는 일이 아니라, 기존 타이머를 폐기하고 새 만료 시각을 만드는 일입니다.</figcaption>
+            </figure>
+            <div class="table-wrap" style="margin-top:14px">
+              <table>
+                <thead><tr><th>받은 사건</th><th>선거 타이머</th><th>이유</th></tr></thead>
+                <tbody>
+                  <tr><td>현재 임기 리더의 <code>AppendEntries</code></td><td class="safe">다시 설정합니다</td><td>로그가 맞지 않아 거절하더라도 현재 리더가 살아 있다는 연락입니다.</td></tr>
+                  <tr><td>더 큰 임기의 <code>AppendEntries</code></td><td class="safe">팔로워 전환 뒤 다시 설정합니다</td><td>새 임기의 리더 연락을 받아들였습니다.</td></tr>
+                  <tr><td>오래된 임기의 <code>AppendEntries</code></td><td class="must">건드리지 않습니다</td><td>오래된 리더가 새 선거를 방해해서는 안 됩니다.</td></tr>
+                  <tr><td>실제로 허용한 <code>RequestVote</code></td><td class="safe">다시 설정합니다</td><td>이번 임기에 선거가 진행 중임을 인정했습니다.</td></tr>
+                  <tr><td>거절한 <code>RequestVote</code></td><td class="must">건드리지 않습니다</td><td>부적합한 후보가 선거를 계속 미루게 하면 안 됩니다.</td></tr>
+                  <tr><td>리더로 전환</td><td>멈춥니다</td><td>리더는 선거 타이머 대신 하트비트 타이머를 사용합니다.</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="step-grid">
+              <div class="step-box"><h4>선거 타이머를 다시 설정하는 경우</h4><ul><li>노드가 시작되어 팔로워가 되었을 때</li><li>후보가 새 선거를 시작했을 때</li><li>현재 임기 리더의 유효한 <code>AppendEntries</code>를 받았을 때</li><li>다른 후보에게 실제로 표를 주었을 때</li></ul></div>
+              <div class="step-box"><h4>다시 설정하면 안 되는 경우</h4><ul><li>오래된 임기의 요청을 받았을 때</li><li>투표 요청을 거절했을 때</li><li>현재 임기보다 오래된 <code>AppendEntries</code>를 거절했을 때</li><li>리더 상태에서 선거 타이머가 남아 있을 때</li></ul></div>
+            </div>
+            <details style="margin-top:14px">
+              <summary><span>테스트 명세: 하트비트를 받은 뒤 옛 타이머가 선거를 시작하지 않습니다</span><span class="severity">실행 검증됨</span></summary>
+              <div class="detail-body"><p><strong>준비:</strong> 노드를 임기 1의 팔로워로 만들고 선거 대기 시간을 정확히 500ms로 고정합니다.</p><p><strong>실행:</strong> 가짜 시간을 499ms 전진시킨 뒤 임기 1의 유효한 <code>AppendEntries</code>를 전달하고 시간을 1ms 더 전진시킵니다.</p><p><strong>확인:</strong> 노드는 여전히 팔로워이고 임기가 1이며 <code>RequestVote</code>를 보내지 않아야 합니다.</p><p><strong>후속 실행:</strong> 가짜 시간을 499ms 더 전진시킵니다.</p><p><strong>후속 확인:</strong> 이제 후보가 되고 임기가 2가 되며 자기 표가 저장되어야 합니다.</p></div>
+            </details>
+            <div class="exit-gate"><strong>다음 단계로 넘어가기 전에</strong>가짜 시계로 만료 1ns 전에는 팔로워가 유지되고, 정확히 만료되면 후보가 되는지 확인하세요. 유효한 하트비트를 받은 뒤에는 옛 만료 시각에 선거가 시작되지 않아야 합니다. 리더는 선출 즉시 첫 하트비트를 보내고, 이후 설정한 간격마다 한 번씩 보내야 합니다.</div>
+          </div>
+        </article>
+      </section>
+
+      <section id="election">
+        <div class="section-head">
+          <span class="section-index">3단계</span>
+          <h2>상태 전환과 투표 요청·응답을 끝까지 연결합니다</h2>
+          <p class="section-deck">이 단계가 끝나면 로그가 비어 있는 세 노드가 타이머만으로 선거를 시작하고, 과반의 표를 얻은 한 노드가 리더가 되어 첫 하트비트를 보내야 합니다.</p>
+        </div>
+
+        <article class="build-step">
+          <div class="build-no">06</div>
+          <div>
+            <h3>팔로워·후보·리더 전환을 함수로 고정합니다</h3>
+            <p>역할을 바꾸는 코드를 여러 핸들러에 흩어 놓지 마세요. 어떤 타이머를 켜고 끄는지, <code>votedFor</code>와 리더별 진척도를 언제 초기화하는지를 전환 함수 한 곳에 모읍니다.</p>
+            <div class="codebox">
+              <div class="code-cap"><span>역할 전환 함수</span><button class="copy-button" type="button">복사</button></div>
+<pre><code>func (n *Node) becomeFollower(term uint64, leader NodeID, resetTimer bool) error {
+    changed := term &gt; n.hard.CurrentTerm
+    if changed {
+        n.hard.CurrentTerm = term
+        n.hard.VotedFor = ""
+    }
+    wasLeader := n.role == Leader
+    n.role = Follower
+    n.leader = leader
+    n.leaderReady = false
+    n.votes = make(map[NodeID]bool)
+    for peer := range n.inflight {
+        delete(n.inflight, peer)
+    }
+    if wasLeader {
+        n.failPending(NotLeaderError{Leader: leader})
+    }
+
+    stopTimer(n.heartbeatTimer)
+    n.heartbeatTimer = nil
+    // 리더에서 내려온 경우에는 선거 타이머가 없으므로 새로 만듭니다.
+    if resetTimer || n.electionTimer == nil {
+        n.armElectionTimer()
+    }
+
+    if changed {
+        return n.deps.Storage.Save(n.hard, LogMutation{})
+    }
+    return nil
+}
+
+func (n *Node) becomeLeader() error {
+    n.role = Leader
+    n.leader = n.id
+    stopTimer(n.electionTimer)
+    n.electionTimer = nil
+
+    next := n.lastLogIndex() + 1
+    for _, peer := range n.voters {
+        n.nextIndex[peer] = next
+        n.matchIndex[peer] = 0
+        delete(n.inflight, peer)
+    }
+
+    // 현재 임기의 빈 항목을 먼저 내구화합니다.
+    noop := Entry{Index: next, Term: n.hard.CurrentTerm, Kind: NoopEntry}
+    mutation := LogMutation{Append: []Entry{noop}}
+    if err := n.deps.Storage.Save(n.hard, mutation); err != nil {
+        return fmt.Errorf("리더 빈 항목 저장: %w", err)
+    }
+    n.applyMutation(mutation)
+    n.matchIndex[n.id] = noop.Index
+
+    n.broadcastAppendEntries() // 저장이 끝난 뒤 즉시 복제합니다.
+    n.armHeartbeatTimer()
+    n.advanceCommit()          // 단일 노드 구성도 처리합니다.
+    return nil
+}</code></pre>
+            </div>
+            <div class="notice warn" style="margin-top:14px"><div><strong>더 큰 임기를 저장하기 전에는 응답을 보내지 마세요</strong><p><code>becomeFollower</code>가 더 큰 임기를 받아들였다면 저장이 끝날 때까지 해당 RPC의 응답도 기다려야 합니다. 저장 실패를 무시하고 메모리 상태만 바꾸면 재시작 뒤 낮은 임기로 돌아갈 수 있습니다.</p></div></div>
+          </div>
+        </article>
+
+        <article class="build-step" style="margin-top:18px">
+          <div class="build-no">07</div>
+          <div>
+            <h3>선거 타이머가 만료되면 후보가 되어 표를 요청합니다</h3>
+            <p>새 선거에서는 임기를 올리고 자기 자신에게 표를 준 뒤, 그 상태를 저장합니다. 저장이 끝난 다음 선거 타이머를 다시 설정하고 다른 노드로 요청을 보냅니다.</p>
+            <div class="grid cols-2">
+              <div class="codebox">
+                <div class="code-cap"><span>선거 시작</span><button class="copy-button" type="button">복사</button></div>
+<pre><code>func (n *Node) startElection() error {
+    n.role = Candidate
+    n.leader = ""
+    n.hard.CurrentTerm++
+    n.hard.VotedFor = n.id
+    n.votes = map[NodeID]bool{n.id: true}
+
+    if err := n.deps.Storage.Save(n.hard, LogMutation{}); err != nil {
+        return fmt.Errorf("자기 표 저장: %w", err)
+    }
+    n.armElectionTimer()
+
+    if len(n.votes) &gt; len(n.voters)/2 {
+        return n.becomeLeader() // 단일 노드 구성입니다.
+    }
+    n.broadcastRequestVote()
+    return nil
+}
+
+func (n *Node) broadcastRequestVote() {
+    req := RequestVoteRequest{
+        Term: n.hard.CurrentTerm,
+        CandidateID: n.id,
+        LastLogIndex: n.lastLogIndex(),
+        LastLogTerm: n.lastLogTerm(),
+    }
+    n.sendVoteRequests(req)
+}</code></pre>
+              </div>
+              <div class="codebox">
+                <div class="code-cap"><span>로그 최신성 비교</span><button class="copy-button" type="button">복사</button></div>
+<pre><code>func atLeastAsUpToDate(candidateTerm, candidateIndex,
+    localTerm, localIndex uint64) bool {
+    if candidateTerm != localTerm {
+        return candidateTerm &gt; localTerm
+    }
+    return candidateIndex &gt;= localIndex
+}
+
+func (n *Node) lastLogTerm() uint64 {
+    if len(n.log) == 0 {
+        return 0
+    }
+    return n.log[len(n.log)-1].Term
+}</code></pre>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <article class="build-step" style="margin-top:18px">
+          <div class="build-no">08</div>
+          <div>
+            <h3>투표 요청은 임기, 기존 투표, 로그 최신성 순서로 처리합니다</h3>
+            <div class="codebox">
+              <div class="code-cap"><span>RequestVote 요청 처리</span><button class="copy-button" type="button">복사</button></div>
+<pre><code>func (n *Node) handleRequestVote(req RequestVoteRequest) (RequestVoteResponse, error) {
+    if req.Term &lt; n.hard.CurrentTerm {
+        return RequestVoteResponse{Term: n.hard.CurrentTerm}, nil
+    }
+    if req.Term &gt; n.hard.CurrentTerm {
+        if err := n.becomeFollower(req.Term, "", false); err != nil {
+            return RequestVoteResponse{}, err
+        }
+    }
+
+    canVote := n.hard.VotedFor == "" || n.hard.VotedFor == req.CandidateID
+    fresh := atLeastAsUpToDate(
+        req.LastLogTerm, req.LastLogIndex,
+        n.lastLogTerm(), n.lastLogIndex(),
+    )
+    if !canVote || !fresh {
+        return RequestVoteResponse{Term: n.hard.CurrentTerm}, nil
+    }
+
+    n.hard.VotedFor = req.CandidateID
+    if err := n.deps.Storage.Save(n.hard, LogMutation{}); err != nil {
+        return RequestVoteResponse{}, err
+    }
+    n.armElectionTimer() // 실제로 표를 주었을 때만 다시 설정합니다.
+    return RequestVoteResponse{Term: n.hard.CurrentTerm, VoteGranted: true}, nil
+}</code></pre>
+            </div>
+            <p style="margin-top:12px">요청 임기가 현재 임기와 같더라도 이미 리더나 후보인 노드가 다른 후보에게 표를 줄 수 있는 것은 아닙니다. 같은 임기의 <code>votedFor</code>가 자기 자신이나 다른 후보를 가리키고 있으면 거절합니다.</p>
+          </div>
+        </article>
+
+        <article class="build-step" style="margin-top:18px">
+          <div class="build-no">09</div>
+          <div>
+            <h3>투표 응답은 임기와 현재 선거가 맞을 때만 셉니다</h3>
+            <div class="codebox">
+              <div class="code-cap"><span>RequestVote 응답 처리</span><button class="copy-button" type="button">복사</button></div>
+<pre><code>func (n *Node) handleRequestVoteResponse(from NodeID, res RequestVoteResponse) error {
+    if res.Term &gt; n.hard.CurrentTerm {
+        return n.becomeFollower(res.Term, "", false)
+    }
+    if n.role != Candidate || res.Term != n.hard.CurrentTerm {
+        return nil // 옛 선거의 응답입니다.
+    }
+    if !res.VoteGranted || n.votes[from] {
+        return nil
+    }
+
+    n.votes[from] = true
+    if len(n.votes) &gt; len(n.voters)/2 {
+        return n.becomeLeader()
+    }
+    return nil
+}</code></pre>
+            </div>
+            <details style="margin-top:14px">
+              <summary><span>테스트 명세: 더 긴 로그라도 마지막 임기가 오래되면 표를 받지 못합니다</span><span class="severity">명세 대조됨</span></summary>
+              <div class="detail-body"><p><strong>준비:</strong> 투표자는 마지막 로그가 <code>7:4</code>이고 아직 이번 임기에 투표하지 않았습니다. 후보는 더 긴 로그 <code>9:3</code>을 가지고 임기 5의 투표 요청을 보냅니다.</p><p><strong>실행:</strong> 투표자가 요청의 임기를 받아들인 뒤 로그 최신성을 비교합니다.</p><p><strong>확인:</strong> 후보의 마지막 임기 3이 투표자의 마지막 임기 4보다 오래되므로 표를 거절해야 합니다. 단순히 색인 9가 7보다 크다는 이유로 허용하면 안 됩니다.</p></div>
+            </details>
+            <div class="step-grid">
+              <div class="step-box"><h4>반드시 작성할 단위 테스트</h4><ul><li>단일 노드는 자기 표만으로 리더가 됩니다.</li><li>세 노드에서는 중복되지 않은 두 표가 있어야 리더가 됩니다.</li><li>같은 노드의 중복 응답을 두 번 세지 않습니다.</li><li>이전 임기와 이전 선거의 응답을 무시합니다.</li><li>더 큰 임기 응답을 받으면 팔로워가 됩니다.</li></ul></div>
+              <div class="step-box"><h4>표가 갈리는 경우도 시험합니다</h4><p>세 노드가 동시에 후보가 되면 아무도 과반을 얻지 못할 수 있습니다. 각 후보의 선거 타이머가 다시 만료되고 새 임기로 넘어가는지, 매번 다른 대기 시간이 선택되는지 확인하세요.</p></div>
+            </div>
+            <div class="exit-gate"><strong>이 단계를 마쳤다고 볼 수 있는 기준</strong>가짜 시계와 가짜 전송 계층으로 세 노드를 연결했을 때 타이머 만료만으로 리더 한 명이 선출되어야 합니다. 같은 임기의 리더가 둘 나오지 않고, 새 리더가 선출 즉시 다른 노드에 첫 하트비트를 보내야 합니다.</div>
+            <div class="notice" style="margin-top:14px"><div><strong>선출 직후 현재 임기의 빈 로그를 추가합니다</strong><p>위 예제는 리더가 되자마자 현재 임기의 빈 명령을 먼저 저장하고 복제합니다. 이 항목이 커밋되면 앞에 남아 있던 이전 임기의 항목도 간접적으로 커밋할 수 있고, 이후 선형화 가능한 읽기를 구현할 때 현재 임기에 커밋된 항목이 있다는 전제도 마련됩니다.</p></div></div>
+          </div>
+        </article>
+      </section>
+
+      <section id="replication">
+        <div class="section-head">
+          <span class="section-index">4단계</span>
+          <h2>로그를 복제하고 안전하게 커밋합니다</h2>
+          <p class="section-deck">이제 리더가 클라이언트 명령을 자기 로그에 추가하고 팔로워에게 보냅니다. 이 단계에서 가장 흔한 실수는 하트비트를 특별 취급하거나, 이전 임기의 로그를 단순히 복제 수만 세어 커밋하는 것입니다.</p>
+        </div>
+
+        <article class="build-step">
+          <div class="build-no">10</div>
+          <div>
+            <h3><code>AppendEntries</code> 요청을 끝까지 처리합니다</h3>
+            <p>하트비트는 항목이 비어 있는 <code>AppendEntries</code>일 뿐입니다. 따라서 앞 로그의 색인과 임기를 확인하는 규칙은 하트비트에도 똑같이 적용됩니다.</p>
+            <div class="codebox">
+              <div class="code-cap"><span>요청과 응답 자료형</span><button class="copy-button" type="button">복사</button></div>
+<pre><code>type AppendEntriesRequest struct {
+    Term         uint64
+    LeaderID     NodeID
+    PrevLogIndex uint64
+    PrevLogTerm  uint64
+    Entries      []Entry
+    LeaderCommit uint64
+    RequestID    uint64
+}
+
+type AppendEntriesResponse struct {
+    Term       uint64
+    Success    bool
+    RequestID  uint64
+    MatchIndex uint64
+}</code></pre>
+            </div>
+            <div class="codebox" style="margin-top:14px">
+              <div class="code-cap"><span>팔로워의 AppendEntries 처리</span><button class="copy-button" type="button">복사</button></div>
+<pre><code>func (n *Node) handleAppendEntries(req AppendEntriesRequest) (AppendEntriesResponse, error) {
+    fail := func() AppendEntriesResponse {
+        return AppendEntriesResponse{
+            Term: n.hard.CurrentTerm, RequestID: req.RequestID,
+        }
+    }
+    if req.Term &lt; n.hard.CurrentTerm {
+        return fail(), nil
+    }
+    if req.Term &gt; n.hard.CurrentTerm || n.role != Follower {
+        if err := n.becomeFollower(req.Term, req.LeaderID, false); err != nil {
+            return AppendEntriesResponse{}, err
+        }
+    }
+    n.leader = req.LeaderID
+    // 현재 임기 리더의 연락을 받았으므로 로그 일치 여부와 관계없이
+    // 새 선거를 미룹니다. 오래된 임기의 요청은 위에서 이미 거절했습니다.
+    n.armElectionTimer()
+
+    if !n.logMatches(req.PrevLogIndex, req.PrevLogTerm) {
+        return fail(), nil
+    }
+
+    mutation, err := n.mergeEntries(req.PrevLogIndex, req.Entries)
+    if err != nil {
+        return AppendEntriesResponse{}, err
+    }
+    if mutation.Changed() {
+        if err := n.deps.Storage.Save(n.hard, mutation); err != nil {
+            return AppendEntriesResponse{}, err
+        }
+        n.applyMutation(mutation)
+    }
+
+    matched := req.PrevLogIndex + uint64(len(req.Entries))
+    if req.LeaderCommit &gt; n.commitIndex {
+        n.commitIndex = min(req.LeaderCommit, matched)
+        n.scheduleCommittedEntries()
+    }
+    return AppendEntriesResponse{
+        Term: n.hard.CurrentTerm, Success: true,
+        RequestID: req.RequestID, MatchIndex: matched,
+    }, nil
+}</code></pre>
+            </div>
+            <div class="grid cols-2" style="margin-top:14px">
+              <div class="codebox">
+                <div class="code-cap"><span>연속 색인 로그의 조회 함수</span><button class="copy-button" type="button">복사</button></div>
+<pre><code>func (n *Node) lastLogIndex() uint64 { return uint64(len(n.log)) }
+
+func (n *Node) termAt(index uint64) uint64 {
+    if index == 0 { return 0 }
+    if index &gt; uint64(len(n.log)) { panic("로그 색인이 범위를 벗어났습니다") }
+    return n.log[index-1].Term
+}
+
+func (n *Node) logMatches(index, term uint64) bool {
+    if index == 0 { return term == 0 }
+    return index &lt;= uint64(len(n.log)) &amp;&amp; n.log[index-1].Term == term
+}
+
+func (n *Node) entriesFrom(index uint64, limit int) []Entry {
+    if index &gt; uint64(len(n.log))+1 { return nil }
+    start := int(index - 1)
+    end := min(start+limit, len(n.log))
+    return cloneEntries(n.log[start:end])
+}</code></pre>
+                <div class="code-note">이 계산은 스냅샷을 넣기 전, 첫 로그 색인이 항상 1인 기본 구현에만 해당합니다. 스냅샷을 추가하면 절대 색인과 슬라이스 위치를 변환하는 <code>baseIndex</code>가 필요합니다.</div>
+              </div>
+              <div class="codebox">
+                <div class="code-cap"><span>충돌한 뒤쪽 로그만 교체하기</span><button class="copy-button" type="button">복사</button></div>
+<pre><code>func (n *Node) mergeEntries(prev uint64, incoming []Entry) (LogMutation, error) {
+    for i, entry := range incoming {
+        expected := prev + 1 + uint64(i)
+        if entry.Index != expected {
+            return LogMutation{}, errors.New("로그 색인이 연속되지 않습니다")
+        }
+        if expected &lt;= n.lastLogIndex() {
+            if n.termAt(expected) == entry.Term {
+                continue
+            }
+            if expected &lt;= n.commitIndex {
+                return LogMutation{}, errors.New("커밋된 로그와 충돌했습니다")
+            }
+            return LogMutation{
+                TruncateFrom: expected,
+                Append: cloneEntries(incoming[i:]),
+            }, nil
+        }
+        return LogMutation{Append: cloneEntries(incoming[i:])}, nil
+    }
+    return LogMutation{}, nil
+}
+
+func (n *Node) applyMutation(m LogMutation) {
+    if m.TruncateFrom != 0 {
+        n.log = n.log[:m.TruncateFrom-1]
+    }
+    n.log = append(n.log, cloneEntries(m.Append)...)
+}</code></pre>
+              </div>
+            </div>
+            <div class="step-grid">
+              <div class="step-box"><h4><code>matched</code> 경계</h4><p>팔로워의 커밋 위치는 이번 RPC가 실제로 확인한 마지막 색인을 넘을 수 없습니다. 항목이 없는 하트비트라면 <code>matched</code>는 <code>PrevLogIndex</code>입니다.</p></div>
+              <div class="step-box"><h4>저장과 응답 순서</h4><p>로그 절단과 추가가 디스크에 기록된 뒤 메모리 로그를 바꾸고 성공으로 응답합니다. 저장이 실패하면 성공 응답을 보내지 않습니다.</p></div>
+            </div>
+            <div class="notice warn" style="margin-top:14px"><div><strong>짧은 하트비트만 보고 팔로워의 뒤쪽 로그를 지우면 안 됩니다</strong><p>로그 삭제는 새로 받은 항목이 같은 위치의 기존 항목과 충돌할 때만 일어납니다. 항목이 비어 있는 하트비트는 팔로워의 여분 로그를 삭제하라는 뜻이 아닙니다.</p></div></div>
+          </div>
+        </article>
+
+        <article class="build-step" style="margin-top:18px">
+          <div class="build-no">11</div>
+          <div>
+            <h3>리더가 피어별 요청을 만들고 응답을 반영하게 합니다</h3>
+            <p>리더가 되면 각 팔로워의 <code>nextIndex</code>를 리더의 마지막 로그 다음 위치로 시작합니다. 처음에는 피어마다 요청 하나만 전송하면 늦은 응답 처리와 메모리 제한을 훨씬 쉽게 이해할 수 있습니다.</p>
+            <div class="grid cols-2">
+              <div class="codebox">
+                <div class="code-cap"><span>피어 한 대에 보낼 요청 만들기</span><button class="copy-button" type="button">복사</button></div>
+<pre><code>func (n *Node) replicateTo(peer NodeID) {
+    if n.role != Leader {
+        return
+    }
+    if _, busy := n.inflight[peer]; busy {
+        return
+    }
+    next := n.nextIndex[peer]
+    prev := next - 1
+    entries := n.entriesFrom(next, n.cfg.MaxAppendEntries)
+    n.requestSeq++
+    requestID := n.requestSeq
+
+    req := AppendEntriesRequest{
+        Term: n.hard.CurrentTerm,
+        LeaderID: n.id,
+        PrevLogIndex: prev,
+        PrevLogTerm: n.termAt(prev),
+        Entries: entries,
+        LeaderCommit: n.commitIndex,
+        RequestID: requestID,
+    }
+    n.inflight[peer] = replicationAttempt{
+        RequestID: requestID,
+        MatchIndex: prev + uint64(len(entries)),
+    }
+    n.sendAppendEntries(peer, req)
+}
+
+func (n *Node) broadcastAppendEntries() {
+    for _, peer := range n.voters {
+        if peer != n.id {
+            n.replicateTo(peer)
+        }
+    }
+}</code></pre>
+              </div>
+              <div class="codebox">
+                <div class="code-cap"><span>AppendEntries 응답 처리</span><button class="copy-button" type="button">복사</button></div>
+<pre><code>func (n *Node) handleAppendEntriesResponse(from NodeID, res AppendEntriesResponse) error {
+    if res.Term &gt; n.hard.CurrentTerm {
+        return n.becomeFollower(res.Term, "", false)
+    }
+    if n.role != Leader || res.Term != n.hard.CurrentTerm {
+        return nil
+    }
+    attempt, ok := n.inflight[from]
+    if !ok || attempt.RequestID != res.RequestID {
+        return nil // 이미 끝났거나 옛 요청의 응답입니다.
+    }
+    delete(n.inflight, from)
+
+    if !res.Success {
+        if n.nextIndex[from] &gt; 1 {
+            n.nextIndex[from]--
+        }
+        n.replicateTo(from)
+        return nil
+    }
+
+    // 확인 범위는 팔로워가 보낸 값이 아니라 리더가 실제로 보낸 요청으로 계산합니다.
+    if attempt.MatchIndex &gt; n.matchIndex[from] {
+        n.matchIndex[from] = attempt.MatchIndex
+        n.nextIndex[from] = attempt.MatchIndex + 1
+    }
+    n.advanceCommit()
+    if n.nextIndex[from] &lt;= n.lastLogIndex() {
+        n.replicateTo(from)
+    }
+    return nil
+}</code></pre>
+              </div>
+            </div>
+            <div class="table-wrap" style="margin-top:14px">
+              <table>
+                <thead><tr><th>리더가 복제를 시작한 이유</th><th>팔로워의 상태</th><th>보내는 내용</th></tr></thead>
+                <tbody>
+                  <tr><td>하트비트 시간이 됐습니다</td><td>팔로워가 이미 따라잡았습니다</td><td><code>entries=[]</code>인 요청으로 리더의 존재와 최신 <code>leaderCommit</code>을 알립니다.</td></tr>
+                  <tr><td>하트비트 시간이 됐습니다</td><td>팔로워가 뒤처져 있습니다</td><td><code>nextIndex</code>부터 실제 로그 항목을 보냅니다. ‘하트비트 시간’이라고 빈 요청을 강제하지 않습니다.</td></tr>
+                  <tr><td>새 클라이언트 제안이 들어왔습니다</td><td>전송 중인 요청이 없습니다</td><td>하트비트를 기다리지 않고 즉시 새 로그 항목을 보냅니다.</td></tr>
+                  <tr><td>직전 복제가 성공했습니다</td><td>아직 보낼 로그가 남았습니다</td><td>다음 로그 묶음을 곧바로 이어서 보냅니다.</td></tr>
+                  <tr><td>직전 복제가 실패했습니다</td><td>로그 앞부분이 맞지 않습니다</td><td><code>nextIndex</code>를 앞당겨 다시 보냅니다. 기본 구현은 한 칸씩, 최적화 버전은 충돌 임기 힌트를 사용합니다.</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="step-grid">
+              <div class="step-box"><h4>전송 실패도 이벤트로 돌려보냅니다</h4><p>HTTP 요청 자체가 실패하면 <code>inflight</code>를 지우는 전송 실패 이벤트를 이벤트 루프에 넣으세요. 바로 바쁜 재시도 루프를 돌리지 말고 다음 하트비트나 제한된 백오프에서 다시 시도합니다.</p></div>
+              <div class="step-box"><h4>나중에 병렬화할 수 있습니다</h4><p>기본 구현이 안정된 뒤에는 요청 여러 개를 동시에 보낼 수 있습니다. 그때는 단일 <code>RequestID</code>가 아니라 피어별 in-flight 창과 확인된 범위를 관리해야 합니다.</p></div>
+            </div>
+          </div>
+        </article>
+
+        <article class="build-step" style="margin-top:18px">
+          <div class="build-no">12</div>
+          <div>
+            <h3>현재 임기의 항목만 복제 수를 세어 커밋합니다</h3>
+            <p>리더는 어떤 색인 <code>N</code>이 과반 노드에 복제되었고, 그 항목이 현재 임기에 만들어졌을 때만 <code>commitIndex</code>를 <code>N</code>으로 올립니다. 그보다 앞에 있는 이전 임기의 항목은 이때 함께 커밋됩니다.</p>
+            <div class="codebox">
+              <div class="code-cap"><span>고정된 투표자 집합에서 커밋을 전진하는 예</span><button class="copy-button" type="button">복사</button></div>
+<pre><code>func (n *Node) advanceCommit() {
+    for index := n.lastLogIndex(); index &gt; n.commitIndex; index-- {
+        if n.termAt(index) != n.hard.CurrentTerm {
+            continue
+        }
+
+        replicated := 1 // 리더 자신
+        for _, peer := range n.voters {
+            if peer != n.id &amp;&amp; n.matchIndex[peer] &gt;= index {
+                replicated++
+            }
+        }
+        if replicated &gt; len(n.voters)/2 {
+            n.commitIndex = index
+            n.leaderReady = true // 현재 임기의 항목이 커밋되었습니다.
+            n.scheduleCommittedEntries()
+            return
+        }
+    }
+}</code></pre>
+            </div>
+            <details style="margin-top:14px">
+              <summary><span>테스트 명세: 이전 임기의 로그는 현재 임기 항목을 통해서만 커밋됩니다</span><span class="severity">실행 검증됨</span></summary>
+              <div class="detail-body"><p><strong>준비:</strong> 새 리더의 현재 임기는 3이고, 색인 2의 임기 2 항목이 리더와 팔로워 한 대에 저장되어 있습니다. <code>commitIndex</code>는 1입니다.</p><p><strong>실행:</strong> 과반의 <code>matchIndex</code>가 2 이상인 상태에서 커밋 계산을 실행합니다.</p><p><strong>확인:</strong> 색인 2는 이전 임기 항목이므로 직접 커밋되지 않아야 합니다.</p><p><strong>후속 실행:</strong> 리더가 색인 3, 임기 3의 빈 항목을 추가하고 한 팔로워에 복제합니다.</p><p><strong>후속 확인:</strong> 색인 3이 커밋되면서 색인 2도 함께 커밋되어 <code>commitIndex</code>가 3이 되어야 합니다.</p></div>
+            </details>
+            <div class="step-grid">
+              <div class="step-box"><h4>반드시 작성할 테스트</h4><ul><li>명령이 두 노드에 저장되기 전에는 성공으로 응답하지 않습니다.</li><li>팔로워 하나가 멈춰도 두 노드로 계속 커밋합니다.</li><li>리더 혼자 남으면 로그는 늘 수 있어도 커밋은 늘지 않습니다.</li><li>이전 임기의 항목은 복제 수만으로 직접 커밋하지 않습니다.</li></ul></div>
+              <div class="step-box"><h4>이전 임기 테스트의 핵심</h4><p>새 리더가 현재 임기의 빈 명령(no-op)을 하나 추가하고 그 항목을 과반에 복제했을 때, 앞에 있던 이전 임기의 항목도 함께 커밋되는지 확인합니다.</p></div>
+            </div>
+            <div class="exit-gate"><strong>이 단계를 마쳤다고 볼 수 있는 기준</strong>메모리 안의 세 노드에 여러 명령을 보냈을 때 모든 노드가 같은 로그 앞부분과 같은 <code>commitIndex</code>에 도달해야 합니다. 메시지를 중복하거나 순서를 바꾸어도 커밋된 로그가 지워져서는 안 됩니다.</div>
+          </div>
+        </article>
+      </section>
+
+      <section id="storage">
+        <div class="section-head">
+          <span class="section-index">5단계</span>
+          <h2>성공 응답보다 먼저 디스크에 기록합니다</h2>
+          <p class="section-deck">메모리 구현이 안정되면 저장소를 붙입니다. 이때 중요한 것은 파일 형식보다 순서입니다. 투표나 로그 복제가 성공했다고 알려준 뒤 디스크에 쓰면, 그 사이에 프로세스가 종료되었을 때 약속했던 상태가 사라집니다.</p>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>상태</th><th>재시작 뒤 필요 여부</th><th>응답 전에 해야 할 일</th></tr></thead>
+            <tbody>
+              <tr><td><code>currentTerm</code></td><td class="must">반드시 보존합니다</td><td>더 큰 임기를 받아들였다면 저장이 끝난 뒤 요청이나 응답 처리를 계속합니다.</td></tr>
+              <tr><td><code>votedFor</code></td><td class="must">반드시 보존합니다</td><td>표를 주었다는 응답을 보내기 전에 임기와 투표 대상을 함께 저장합니다.</td></tr>
+              <tr><td><code>log[]</code></td><td class="must">반드시 보존합니다</td><td>로그를 자르거나 덧붙인 결과가 저장된 뒤에만 <code>AppendEntries</code> 성공을 보냅니다.</td></tr>
+              <tr><td><code>commitIndex</code></td><td>다시 알아낼 수 있습니다</td><td>팔로워는 리더의 다음 요청에서, 리더는 현재 임기의 커밋 규칙으로 다시 전진할 수 있습니다.</td></tr>
+              <tr><td><code>lastApplied</code></td><td>상태 머신 저장 방식에 따라 다릅니다</td><td>상태 머신과 결과 캐시를 어떻게 저장하는지에 맞추어 중복 적용을 막아야 합니다.</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <article class="build-step" style="margin-top:18px">
+          <div class="build-no">13</div>
+          <div>
+            <h3>메모리 저장소와 같은 계약을 파일 저장소로 구현합니다</h3>
+            <p>앞에서 만든 <code>Storage</code> 인터페이스를 바꾸지 않고 구현체만 파일 기반으로 교체합니다. 처음에는 스냅샷이 없는 단일 WAL 또는 상태 파일 하나로 시작해도 됩니다.</p>
+            <div class="codebox">
+              <div class="code-cap"><span>저장 과정의 순서</span><button class="copy-button" type="button">복사</button></div>
+<pre><code>func (s *FileStorage) Save(hard HardState, mutation LogMutation) error {
+    next, err := applyToCopy(s.hard, s.entries, hard, mutation)
+    if err != nil {
+        return err
+    }
+
+    tmp := filepath.Join(s.dir, "state.tmp")
+    final := filepath.Join(s.dir, "state.bin")
+    if err := writeStateFile(tmp, next); err != nil {
+        return err
+    }
+    if err := fsyncFile(tmp); err != nil {
+        return err
+    }
+    if err := os.Rename(tmp, final); err != nil {
+        return err
+    }
+    if err := fsyncDir(s.dir); err != nil {
+        return err
+    }
+
+    // 디스크 교체가 끝난 뒤에만 메모리 상태를 게시합니다.
+    s.hard, s.entries = next.Hard, next.Entries
+    return nil
+}</code></pre>
+              <div class="code-note">실제 구현에서는 <code>FileStorage</code> 자체도 뮤텍스로 보호하고, 상태 파일에 버전·길이·체크섬을 넣어 잘린 파일과 손상을 감지하세요. 큰 로그에서는 매번 전체 파일을 쓰지 말고 WAL과 체크포인트로 확장합니다.</div>
+            </div>
+            <div class="codebox" style="margin-top:14px">
+              <div class="code-cap"><span>시작할 때 상태 파일 검증하기</span><button class="copy-button" type="button">복사</button></div>
+<pre><code>func OpenFileStorage(dir string) (*FileStorage, error) {
+    if err := os.MkdirAll(dir, 0o700); err != nil {
+        return nil, err
+    }
+    state, err := readStateFile(filepath.Join(dir, "state.bin"))
+    if errors.Is(err, os.ErrNotExist) {
+        return &amp;FileStorage{dir: dir}, nil // 완전히 새로운 노드입니다.
+    }
+    if err != nil {
+        return nil, fmt.Errorf("Raft 상태 파일 읽기: %w", err)
+    }
+    if state.Version != currentVersion || !state.ChecksumValid() {
+        return nil, errors.New("Raft 상태 파일이 손상되었거나 버전이 다릅니다")
+    }
+    if err := validateHardStateAndLog(state.Hard, state.Entries); err != nil {
+        return nil, err
+    }
+    return &amp;FileStorage{
+        dir: dir, hard: state.Hard, entries: cloneEntries(state.Entries),
+    }, nil
+}</code></pre>
+            </div>
+            <p style="margin-top:12px">중요한 것은 임기·투표·로그 변경을 기록하고 <code>fsync</code>와 디렉터리 동기화가 끝난 뒤 성공을 반환하는 것입니다. 원자적 이름 바꾸기만 하고 디렉터리를 동기화하지 않으면 전원 장애 후 이름 변경이 보존되지 않는 파일 시스템도 있습니다.</p>
+            <details style="margin-top:14px">
+              <summary><span>구현 계약: 상태 파일 형식에서 반드시 결정할 항목</span><span class="severity">사용자가 구현</span></summary>
+              <div class="detail-body"><p>학습용 단일 상태 파일이라면 <code>magic 8바이트 → version uint32 → payload length uint64 → payload → CRC32C</code>처럼 경계가 명확한 형식을 사용할 수 있습니다. 정수의 바이트 순서, 최대 payload 크기, 체크섬에 포함할 범위, 알 수 없는 버전 처리, 잘린 파일 처리 방식을 문서화하세요.</p><p>가이드가 강제하는 것은 특정 인코딩이 아니라 다음 계약입니다. 길이를 읽기 전에 상한을 검사하고, 체크섬이 틀리면 시작을 거부하며, 임시 파일을 동기화하고 이름을 바꾼 뒤 디렉터리까지 동기화해야 합니다. 로그가 커지면 같은 계약을 유지한 채 WAL과 체크포인트로 바꿀 수 있습니다.</p></div>
+            </details>
+            <div class="notice danger" style="margin-top:14px"><div><strong>뮤텍스와 채널은 디스크를 안전하게 만들지 않습니다</strong><p>뮤텍스, 채널 전송, 원자 연산은 고루틴 사이의 순서만 보장합니다. 프로세스가 갑자기 종료된 뒤에도 남아 있어야 하는 데이터는 운영체제의 내구성 보장이 끝날 때까지 기다려야 합니다.</p></div></div>
+            <div class="codebox" style="margin-top:14px">
+              <div class="code-cap"><span>저장 경계마다 강제 종료를 주입하기</span><button class="copy-button" type="button">복사</button></div>
+<pre><code>type CrashPoint string
+const (
+    BeforeWrite CrashPoint = "before-write"
+    AfterWrite  CrashPoint = "after-write"
+    AfterSync   CrashPoint = "after-sync"
+    AfterRename CrashPoint = "after-rename"
+)
+
+type CrashHook func(CrashPoint) error
+
+func TestFileStorageCrashPoints(t *testing.T) {
+    for _, point := range []CrashPoint{BeforeWrite, AfterWrite, AfterSync, AfterRename} {
+        t.Run(string(point), func(t *testing.T) {
+            dir := t.TempDir()
+            store := openWithHook(t, dir, func(got CrashPoint) error {
+                if got == point { return errInjectedCrash }
+                return nil
+            })
+            _ = store.Save(HardState{CurrentTerm: 7, VotedFor: "n2"}, LogMutation{})
+
+            recovered, err := OpenFileStorage(dir)
+            if err != nil {
+                // 손상을 조용히 받아들이는 것보다 시작을 거부하는 편이 안전합니다.
+                return
+            }
+            hard, _, err := recovered.Load()
+            require.NoError(t, err)
+            require.True(t, hard.CurrentTerm == 0 || hard.CurrentTerm == 7)
+            if hard.CurrentTerm == 7 { require.Equal(t, NodeID("n2"), hard.VotedFor) }
+        })
+    }
+}</code></pre>
+              <div class="code-note">실제 프로세스 종료 시험에서는 오류 반환만으로 충분하지 않습니다. 자식 프로세스를 실행한 뒤 각 지점에서 <code>os.Exit</code> 또는 <code>SIGKILL</code>하고 같은 디렉터리로 다시 시작하는 통합 테스트를 추가하세요.</div>
+            </div>
+            <div class="step-grid">
+              <div class="step-box"><h4>강제 종료 지점을 만듭니다</h4><p>저장 시작 전, 파일 쓰기 뒤, 동기화 전, 동기화 뒤, 이름 변경 뒤, 응답 직전에 프로세스를 종료할 수 있게 테스트 훅을 두세요.</p></div>
+              <div class="step-box"><h4>재시작 뒤 확인합니다</h4><p>같은 임기에 다른 후보에게 다시 투표하지 않는지, 성공으로 응답했던 로그가 사라지지 않는지, 손상된 마지막 레코드를 안전하게 거부하거나 잘라내는지 확인합니다.</p></div>
+            </div>
+            <div class="exit-gate"><strong>이 단계를 마쳤다고 볼 수 있는 기준</strong>모든 저장 지점 전후에서 강제 종료와 재시작을 반복해도 이중 투표가 없고, 성공으로 응답한 로그 항목이 사라지지 않아야 합니다.</div>
+          </div>
+        </article>
+      </section>
+
+      <section id="transport">
+        <div class="section-head">
+          <span class="section-index">6단계</span>
+          <h2>메모리 메시지를 실제 RPC로 옮깁니다</h2>
+          <p class="section-deck">핵심 알고리즘은 그대로 두고 전송 계층만 바꿉니다. HTTP, gRPC, 직접 만든 TCP 프로토콜 중 무엇을 고르든 Raft 이벤트 루프에는 같은 요청과 응답 구조체가 들어가야 합니다.</p>
+        </div>
+
+        <article class="build-step">
+          <div class="build-no">14</div>
+          <div>
+            <h3>전송 계층은 직렬화와 전달만 맡게 합니다</h3>
+            <p>RPC 핸들러 안에서 Raft 상태를 직접 바꾸지 마세요. 요청을 해독한 뒤 이벤트 루프에 전달하고, 이벤트 루프가 만든 응답을 다시 직렬화해서 보내면 됩니다.</p>
+            <div class="codebox">
+              <div class="code-cap"><span>전송 계층의 경계를 나타내는 인터페이스</span><button class="copy-button" type="button">복사</button></div>
+<pre><code>type Transport interface {
+    RequestVote(context.Context, NodeID, RequestVoteRequest) (RequestVoteResponse, error)
+    AppendEntries(context.Context, NodeID, AppendEntriesRequest) (AppendEntriesResponse, error)
+}
+
+func (n *Node) sendAppendEntries(peer NodeID, req AppendEntriesRequest) {
+    go func() {
+        res, err := n.deps.Transport.AppendEntries(n.runCtx, peer, req)
+        var ev Event
+        if err != nil {
+            ev = appendSendFailedEvent{to: peer, requestID: req.RequestID, err: err}
+        } else {
+            ev = appendResponseEvent{from: peer, res: res}
+        }
+        // 요청 제한 시간이 끝났더라도 완료 사건은 반드시 이벤트 루프에
+        // 전달해야 inflight 상태를 정리할 수 있습니다.
+        select {
+        case n.inbox &lt;- ev:
+        case &lt;-n.done:
+        }
+    }()
+}
+
+func (s *Server) handleAppendEntries(w http.ResponseWriter, r *http.Request) {
+    var req AppendEntriesRequest
+    if err := json.NewDecoder(io.LimitReader(r.Body, maxRPCBody)).Decode(&amp;req); err != nil {
+        http.Error(w, "잘못된 요청입니다", http.StatusBadRequest)
+        return
+    }
+    res, err := s.node.DeliverAppendEntries(r.Context(), req)
+    if err != nil {
+        http.Error(w, "요청을 처리하지 못했습니다", http.StatusServiceUnavailable)
+        return
+    }
+    w.Header().Set("Content-Type", "application/json")
+    json.NewEncoder(w).Encode(res)
+}
+
+func (s *Server) handleRequestVote(w http.ResponseWriter, r *http.Request) {
+    var req RequestVoteRequest
+    if err := json.NewDecoder(io.LimitReader(r.Body, maxRPCBody)).Decode(&amp;req); err != nil {
+        http.Error(w, "잘못된 요청입니다", http.StatusBadRequest)
+        return
+    }
+    res, err := s.node.DeliverRequestVote(r.Context(), req)
+    if err != nil {
+        http.Error(w, "요청을 처리하지 못했습니다", http.StatusServiceUnavailable)
+        return
+    }
+    w.Header().Set("Content-Type", "application/json")
+    json.NewEncoder(w).Encode(res)
+}
+
+type Server struct { node *Node }
+func NewHTTPServer(node *Node) *Server { return &Server{node: node} }
+
+func (s *Server) RegisterHandlers(mux *http.ServeMux) {
+    mux.HandleFunc("POST /raft/request-vote", s.handleRequestVote)
+    mux.HandleFunc("POST /raft/append-entries", s.handleAppendEntries)
+}</code></pre>
+            </div>
+            <div class="codebox" style="margin-top:14px">
+              <div class="code-cap"><span>HTTP 클라이언트로 RPC 보내기</span><button class="copy-button" type="button">복사</button></div>
+<pre><code>type HTTPTransport struct {
+    client *http.Client
+    peers  map[NodeID]string
+}
+
+func NewHTTPClient(peers map[NodeID]string) *HTTPTransport {
+    copied := make(map[NodeID]string, len(peers))
+    for id, address := range peers { copied[id] = address }
+    return &amp;HTTPTransport{
+        peers: copied,
+        client: &amp;http.Client{
+            Timeout: 500 * time.Millisecond,
+            Transport: &amp;http.Transport{
+                DialContext: (&amp;net.Dialer{Timeout: 200 * time.Millisecond}).DialContext,
+                ResponseHeaderTimeout: 300 * time.Millisecond,
+                MaxIdleConnsPerHost: 2,
+            },
+        },
+    }
+}
+
+func (t *HTTPTransport) postJSON(ctx context.Context, peer NodeID,
+    path string, request, response any) error {
+    address, ok := t.peers[peer]
+    if !ok { return fmt.Errorf("알 수 없는 피어 %q", peer) }
+
+    body, err := json.Marshal(request)
+    if err != nil { return err }
+    req, err := http.NewRequestWithContext(ctx, http.MethodPost,
+        "http://"+address+path, bytes.NewReader(body))
+    if err != nil { return err }
+    req.Header.Set("Content-Type", "application/json")
+
+    res, err := t.client.Do(req)
+    if err != nil { return err }
+    defer res.Body.Close()
+    if res.StatusCode != http.StatusOK {
+        io.Copy(io.Discard, io.LimitReader(res.Body, 4&lt;&lt;10))
+        return fmt.Errorf("피어 %s가 HTTP %s를 반환했습니다", peer, res.Status)
+    }
+    return json.NewDecoder(io.LimitReader(res.Body, maxRPCBody)).Decode(response)
+}
+
+func (t *HTTPTransport) RequestVote(ctx context.Context, peer NodeID,
+    req RequestVoteRequest) (RequestVoteResponse, error) {
+    var res RequestVoteResponse
+    err := t.postJSON(ctx, peer, "/raft/request-vote", req, &amp;res)
+    return res, err
+}
+
+func (t *HTTPTransport) AppendEntries(ctx context.Context, peer NodeID,
+    req AppendEntriesRequest) (AppendEntriesResponse, error) {
+    var res AppendEntriesResponse
+    err := t.postJSON(ctx, peer, "/raft/append-entries", req, &amp;res)
+    return res, err
+}</code></pre>
+              <div class="code-note"><code>http.Client</code>에는 전체 요청 제한 시간 외에도 연결·TLS·응답 헤더 대기 시간을 둔 <code>Transport</code>를 설정하세요. 응답 본문은 항상 크기를 제한합니다.</div>
+            </div>
+            <div class="codebox" style="margin-top:14px">
+              <div class="code-cap"><span>HTTP 응답을 다시 이벤트 루프로 돌려보내기</span><button class="copy-button" type="button">복사</button></div>
+<pre><code>func (n *Node) sendVoteRequests(req RequestVoteRequest) {
+    for _, peer := range n.voters {
+        if peer == n.id {
+            continue
+        }
+        go func(peer NodeID) {
+            res, err := n.deps.Transport.RequestVote(n.runCtx, peer, req)
+            if err != nil {
+                return // 다음 선거나 관측 지표에서 실패를 확인합니다.
+            }
+            // 응답을 큐에 넣는 일은 RPC 제한 시간과 별개입니다. 큐가 가득 차면
+            // 노드가 끝날 때까지 기다려 응답을 잃지 않습니다.
+            select {
+            case n.inbox &lt;- voteResponseEvent{from: peer, res: res}:
+            case &lt;-n.done:
+            }
+        }(peer)
+    }
+}
+
+func (n *Node) handleAppendSendFailed(ev appendSendFailedEvent) error {
+    attempt, ok := n.inflight[ev.to]
+    if !ok || attempt.RequestID != ev.requestID {
+        return nil
+    }
+    delete(n.inflight, ev.to)
+    // 즉시 무한 재시도하지 않습니다. 다음 하트비트에서 다시 보냅니다.
+    return nil
+}</code></pre>
+            </div>
+            <div class="step-grid">
+              <div class="step-box"><h4>요청에는 제한 시간을 둡니다</h4><p>느린 노드 하나 때문에 전송 고루틴이 끝없이 쌓이지 않게 하세요. 피어별로 동시에 전송할 수 있는 요청 수와 대기 중인 바이트 수도 제한하는 편이 좋습니다.</p></div>
+              <div class="step-box"><h4>재시도는 새 사실이 아닙니다</h4><p>네트워크 오류로 같은 RPC가 다시 도착할 수 있습니다. 요청 처리는 중복되어도 같은 결과가 나오도록 만들고, 응답을 반영할 때는 임기와 요청 번호를 다시 확인하세요.</p></div>
+              <div class="step-box"><h4>피어 주소와 클라이언트 주소를 나눕니다</h4><p>노드끼리 쓰는 포트와 클라이언트·상태 확인용 포트를 구분하면 방화벽과 장애 실험을 다루기 쉽습니다.</p></div>
+              <div class="step-box"><h4>메시지 크기를 제한합니다</h4><p>요청 본문과 한 번에 보내는 로그 묶음의 최대 크기를 정하세요. 제한이 없으면 느린 팔로워 하나가 메모리 사용량을 크게 늘릴 수 있습니다.</p></div>
+            </div>
+            <div class="exit-gate"><strong>이 단계를 마쳤다고 볼 수 있는 기준</strong>로컬 프로세스 세 개를 서로 다른 포트에 띄웠을 때 리더 선거와 로그 복제가 메모리 시뮬레이션과 같은 결과를 내야 합니다. RPC를 중복 전송하거나 응답 순서를 바꾸어도 복제 진척도가 뒤로 가지 않아야 합니다.</div>
+          </div>
+        </article>
+      </section>
+
+      <section id="client">
+        <div class="section-head">
+          <span class="section-index">7단계</span>
+          <h2>커밋된 로그를 상태 머신에 연결합니다</h2>
+          <p class="section-deck">지금까지는 로그가 합의되는지만 보았습니다. 이제 커밋된 명령을 키-값 저장소에 적용하고, 클라이언트가 같은 요청을 다시 보내도 명령이 두 번 실행되지 않게 만듭니다.</p>
+        </div>
+
+        <article class="build-step">
+          <div class="build-no">15</div>
+          <div>
+            <h3>제안 접수부터 상태 머신 적용 뒤 응답까지 연결합니다</h3>
+            <p>리더는 제안을 자기 로그에 먼저 저장한 다음 복제를 시작합니다. 클라이언트에게는 과반 복제만 끝났을 때가 아니라, 해당 항목이 상태 머신에 적용되어 결과가 나온 뒤 응답하는 편이 계약을 이해하기 쉽습니다.</p>
+            <div class="grid cols-2">
+              <div class="codebox">
+                <div class="code-cap"><span>클라이언트 제안을 로그에 추가하기</span><button class="copy-button" type="button">복사</button></div>
+<pre><code>func (n *Node) handleProposal(ev proposalEvent) error {
+    if n.role != Leader {
+        ev.reply &lt;- Result{Err: NotLeaderError{Leader: n.leader}}
+        return nil
+    }
+
+    if !n.leaderReady {
+        ev.reply &lt;- Result{Err: errors.New("새 리더가 현재 임기의 로그를 아직 커밋하지 못했습니다")}
+        return nil
+    }
+    entry := Entry{
+        Index: n.lastLogIndex() + 1,
+        Term: n.hard.CurrentTerm,
+        Kind: CommandEntry,
+        Command: append([]byte(nil), ev.command...),
+    }
+    mutation := LogMutation{Append: []Entry{entry}}
+    if err := n.deps.Storage.Save(n.hard, mutation); err != nil {
+        ev.reply &lt;- Result{Err: err}
+        return err
+    }
+    n.applyMutation(mutation)
+    n.matchIndex[n.id] = entry.Index
+    n.pending[entry.Index] = append(n.pending[entry.Index], ev.reply)
+
+    n.broadcastAppendEntries() // 다음 하트비트를 기다리지 않습니다.
+    n.advanceCommit()          // 단일 노드 구성도 처리합니다.
+    return nil
+}</code></pre>
+              </div>
+              <div class="codebox">
+                <div class="code-cap"><span>커밋된 항목을 적용 루프로 넘기기</span><button class="copy-button" type="button">복사</button></div>
+<pre><code>func (n *Node) scheduleCommittedEntries() {
+    if n.commitIndex &lt;= n.applyScheduled {
+        return
+    }
+    n.applyQueue = append(n.applyQueue,
+        n.entriesBetween(n.applyScheduled+1, n.commitIndex)...)
+    n.applyScheduled = n.commitIndex
+}
+
+func (n *Node) nextApplyBatch() []Entry {
+    if len(n.applyQueue) == 0 {
+        return nil
+    }
+    return cloneEntries(n.applyQueue)
+}
+
+func (n *Node) markApplyBatchSent(count int) {
+    n.applyQueue = n.applyQueue[count:]
+}
+
+func (n *Node) handleApplied(ev Applied) {
+    if ev.Index &lt;= n.lastApplied {
+        return // 적용 결과 채널의 중복 전달을 방어합니다.
+    }
+    n.appliedResults[ev.Index] = cloneResult(ev.Result)
+    for {
+        next := n.lastApplied + 1
+        result, ok := n.appliedResults[next]
+        if !ok {
+            break
+        }
+        delete(n.appliedResults, next)
+        n.lastApplied = next
+        for _, waiter := range n.pending[next] {
+            waiter &lt;- result
+        }
+        delete(n.pending, next)
+    }
+}
+
+func (n *Node) failPending(err error) {
+    for index, waiters := range n.pending {
+        for _, waiter := range waiters {
+            select {
+            case waiter &lt;- Result{Err: err}:
+            default: // 호출자가 취소되어도 이벤트 루프를 막지 않습니다.
+            }
+        }
+        delete(n.pending, index)
+    }
+}
+
+func (n *Node) statusSnapshot() Status {
+    peers := make(map[NodeID]PeerStatus, len(n.voters))
+    for _, peer := range n.voters {
+        if peer != n.id {
+            peers[peer] = PeerStatus{Next: n.nextIndex[peer], Match: n.matchIndex[peer]}
+        }
+    }
+    return Status{
+        ID: n.id, Role: n.role.String(), Term: n.hard.CurrentTerm,
+        Leader: n.leader, VotedFor: n.hard.VotedFor,
+        CommitIndex: n.commitIndex, LastApplied: n.lastApplied,
+        LastLogIndex: n.lastLogIndex(), LastLogTerm: n.lastLogTerm(), Peers: peers,
+    }
+}</code></pre>
+              </div>
+            </div>
+            <div class="codebox" style="margin-top:14px">
+              <div class="code-cap"><span>전용 상태 머신 적용 루프</span><button class="copy-button" type="button">복사</button></div>
+<pre><code>func RunApplier(ctx context.Context, applyCh &lt;-chan []Entry,
+    appliedCh chan&lt;- Applied, sm StateMachine) error {
+    for {
+        select {
+        case &lt;-ctx.Done():
+            return ctx.Err()
+        case batch := &lt;-applyCh:
+            for _, entry := range batch {
+                result := Result{}
+                if entry.Kind == CommandEntry {
+                    result = sm.Apply(entry.Command)
+                }
+                select {
+                case appliedCh &lt;- Applied{Index: entry.Index, Result: result}:
+                case &lt;-ctx.Done():
+                    return ctx.Err()
+                }
+            }
+        }
+    }
+}</code></pre>
+            </div>
+            <div class="codebox" style="margin-top:14px">
+              <div class="code-cap"><span>상태 머신에서 클라이언트 재시도 제거하기</span><button class="copy-button" type="button">복사</button></div>
+<pre><code>type Command struct {
+    ClientID string
+    Sequence uint64
+    Op       Operation
+}
+type Session struct {
+    Sequence uint64
+    Result   Result
+}
+
+type KV struct {
+    values   map[string]string
+    sessions map[string]Session
+}
+
+func (kv *KV) Apply(raw []byte) Result {
+    cmd, err := decodeCommand(raw)
+    if err != nil { return Result{Err: err} }
+
+    if previous, ok := kv.sessions[cmd.ClientID]; ok {
+        if cmd.Sequence == previous.Sequence {
+            return previous.Result // 같은 요청의 재시도입니다.
+        }
+        if cmd.Sequence &lt; previous.Sequence {
+            return Result{Err: errors.New("이미 지난 요청 순번입니다")}
+        }
+    }
+
+    result := kv.applyOperation(cmd.Op)
+    kv.sessions[cmd.ClientID] = Session{
+        Sequence: cmd.Sequence, Result: cloneResult(result),
+    }
+    return result
+}</code></pre>
+              <div class="code-note">한 클라이언트가 요청을 동시에 여러 개 보낼 수 있게 하려면 ‘마지막 순번 하나’보다 넓은 결과 창이 필요합니다. 첫 구현에서는 클라이언트가 한 번에 한 요청만 보내도록 계약을 단순하게 두세요.</div>
+            </div>
+            <figure class="protocol-map" style="margin-top:14px">
+              <svg viewBox="0 0 920 280" role="img" aria-label="클라이언트 요청이 옛 리더에서 실패한 뒤 같은 식별자로 새 리더에 재시도되고 한 번만 적용되는 흐름">
+                <defs><marker id="clientArrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8 Z" fill="currentColor" stroke="none"></path></marker></defs>
+                <rect x="30" y="42" width="170" height="68" rx="4"></rect><text x="115" y="70" text-anchor="middle" font-weight="700">클라이언트</text><text class="mono" x="115" y="92" text-anchor="middle" font-size="11">c7 · 순번 42</text>
+                <rect x="372" y="42" width="176" height="68" rx="4"></rect><text x="460" y="70" text-anchor="middle" font-weight="700">옛 리더 n1</text><text class="mono" x="460" y="92" text-anchor="middle" font-size="11">저장됨 · 미적용</text>
+                <rect x="714" y="42" width="176" height="68" rx="4"></rect><text x="802" y="70" text-anchor="middle" font-weight="700">새 리더 n2</text><text class="mono" x="802" y="92" text-anchor="middle" font-size="11">같은 요청 재시도</text>
+                <line x1="200" y1="62" x2="364" y2="62" marker-end="url(#clientArrow)"></line><text class="mono" x="282" y="50" text-anchor="middle" font-size="11">INCR · c7/42</text>
+                <path d="M460 110 C460 154 115 154 115 118" marker-end="url(#clientArrow)"></path><text class="mono" x="286" y="170" text-anchor="middle" font-size="11">리더 변경 오류 · 결과는 아직 불확실</text>
+                <line x1="200" y1="203" x2="706" y2="203" marker-end="url(#clientArrow)"></line><text class="mono" x="453" y="190" text-anchor="middle" font-size="11">새 순번 43이 아니라 같은 c7/42로 재시도</text>
+                <path d="M802 110 L802 224 C802 249 115 249 115 216" marker-end="url(#clientArrow)"></path><text class="mono" x="522" y="266" text-anchor="middle" font-size="11">세션 기록으로 한 번만 적용하고 같은 결과 반환</text>
+              </svg>
+              <figcaption>클라이언트가 받은 오류는 해당 명령이 사라졌다는 증거가 아닙니다. 같은 요청 식별자를 유지해야 옛 로그가 나중에 커밋되어도 중복 실행을 막을 수 있습니다.</figcaption>
+            </figure>
+            <div class="step-grid">
+              <div class="step-box"><h4>재시도 식별자는 명령 안에 넣습니다</h4><p>명령을 <code>{ClientID, Sequence, Operation}</code> 형태로 만들고 상태 머신이 클라이언트별 마지막 순번과 결과를 저장하게 하세요. 응답이 유실되어 같은 요청이 다시 와도 <code>INCR</code>가 두 번 실행되면 안 됩니다.</p></div>
+              <div class="step-box"><h4>읽기는 처음에는 로그를 거치게 합니다</h4><p>첫 구현에서는 읽기도 <code>Operation{Kind: Read, Key: "x"}</code>인 명령으로 인코딩해 <code>Propose</code>에 보냅니다. 리더 로그에 저장하고 과반 복제한 뒤 상태 머신에서 현재 값을 읽어 결과로 반환합니다. 이후 현재 임기의 항목을 커밋하고 과반에 리더임을 확인하는 ReadIndex 방식으로 최적화할 수 있습니다.</p></div>
+              <div class="step-box"><h4>재시작 때 적용 위치를 복원합니다</h4><p>키-값 상태 머신을 메모리로만 두면 로그의 처음부터 다시 적용할 수 있습니다. 상태 머신을 디스크에 저장한다면 상태 머신 데이터, 클라이언트 결과 캐시, 마지막 적용 색인을 같은 복구 경계로 관리해야 합니다.</p></div>
+              <div class="step-box"><h4>리더가 바뀌면 대기 요청을 끝냅니다</h4><p>팔로워로 내려갈 때 아직 적용되지 않은 로컬 제안의 대기자에게 ‘리더가 바뀌었다’는 오류를 보내세요. 클라이언트는 같은 ID와 순번으로 새 리더에 재시도합니다.</p></div>
+            </div>
+            <div class="notice warn" style="margin-top:14px"><div><strong>리더라는 플래그만 보고 읽기를 처리하지 마세요</strong><p>네트워크에서 고립된 옛 리더는 자신이 여전히 리더라고 생각할 수 있습니다. 과반과 연락할 수 있음을 확인하지 않은 읽기는 오래된 값을 반환할 수 있습니다.</p></div></div>
+            <details style="margin-top:14px">
+              <summary><span>테스트 명세: 응답이 유실되어도 증가 연산은 한 번만 적용됩니다</span><span class="severity">구현 계약</span></summary>
+              <div class="detail-body"><p><strong>준비:</strong> 클라이언트 <code>c7</code>이 순번 42로 <code>INCR counter</code>를 보냅니다.</p><p><strong>실행:</strong> 명령을 커밋하고 적용하지만 클라이언트 응답은 버립니다. 클라이언트가 같은 <code>c7/42</code>로 새 리더에 요청을 다시 보냅니다.</p><p><strong>확인:</strong> <code>counter</code>는 한 번만 증가하고, 두 번째 실행은 첫 실행과 같은 결과를 반환해야 합니다. 새 순번 43으로 재시도하면 이 보장을 할 수 없습니다.</p></div>
+            </details>
+            <div class="exit-gate"><strong>이 단계를 마쳤다고 볼 수 있는 기준</strong>제안 직후에는 응답하지 않고, 과반 복제와 상태 머신 적용이 끝난 뒤에만 결과를 돌려줘야 합니다. 같은 클라이언트 요청을 반복해도 상태 변화는 한 번만 일어나고, 동시 요청 기록이 선형화 가능성 검사를 통과해야 합니다.</div>
+          </div>
+        </article>
+      </section>
+
+      <section id="verify">
+        <div class="section-head">
+          <span class="section-index">8단계</span>
+          <h2>실제 환경으로 옮기기 전에 결정적으로 검증합니다</h2>
+          <p class="section-deck">실제 시간과 소켓을 사용한 테스트만으로는 드문 순서 오류를 재현하기 어렵습니다. 테스트가 메시지 전달 순서와 시간의 흐름을 직접 선택하게 만들면 실패를 같은 시드로 반복할 수 있습니다.</p>
+        </div>
+
+        <article class="build-step">
+          <div class="build-no">16</div>
+          <div>
+            <h3>가짜 네트워크에 메시지를 쌓아 두고 하나씩 전달합니다</h3>
+            <ol>
+              <li>세 노드를 모두 메모리 저장소와 가짜 시계로 만듭니다.</li>
+              <li>노드가 보낸 RPC를 바로 전달하지 않고 큐에 넣습니다.</li>
+              <li>테스트가 다음에 전달할 메시지를 고르게 합니다.</li>
+              <li>특정 노드 사이의 메시지를 버리거나, 같은 메시지를 두 번 전달하거나, 오래 보관했다가 뒤늦게 전달합니다.</li>
+              <li>매 단계 뒤에 불변식을 검사하고, 실패하면 시드와 전체 사건 기록을 저장합니다.</li>
+            </ol>
+            <div class="grid cols-2">
+              <div class="codebox">
+                <div class="code-cap"><span>가짜 타이머의 핵심 상태</span><button class="copy-button" type="button">복사</button></div>
+<pre><code>type fakeTimer struct {
+    clock    *FakeClock
+    deadline time.Time
+    ch       chan time.Time
+    stopped  bool
+    fired    bool
+}
+
+type FakeClock struct {
+    mu     sync.Mutex
+    now    time.Time
+    timers map[*fakeTimer]struct{}
+}
+
+func NewFakeClock(start time.Time) *FakeClock {
+    return &amp;FakeClock{
+        now: start, timers: make(map[*fakeTimer]struct{}),
+    }
+}
+
+func (c *FakeClock) NewTimer(d time.Duration) Timer {
+    c.mu.Lock()
+    defer c.mu.Unlock()
+    t := &amp;fakeTimer{
+        clock: c, deadline: c.now.Add(d), ch: make(chan time.Time, 1),
+    }
+    c.timers[t] = struct{}{}
+    return t
+}
+
+func (t *fakeTimer) C() &lt;-chan time.Time { return t.ch }</code></pre>
+              </div>
+              <div class="codebox">
+                <div class="code-cap"><span>시간을 직접 전진시키기</span><button class="copy-button" type="button">복사</button></div>
+<pre><code>func (t *fakeTimer) Stop() bool {
+    t.clock.mu.Lock()
+    defer t.clock.mu.Unlock()
+    if t.stopped || t.fired {
+        return false
+    }
+    t.stopped = true
+    delete(t.clock.timers, t)
+    return true
+}
+
+func (c *FakeClock) Advance(d time.Duration) {
+    c.mu.Lock()
+    c.now = c.now.Add(d)
+    now := c.now
+    var due []*fakeTimer
+    for t := range c.timers {
+        if !t.stopped &amp;&amp; !t.fired &amp;&amp; !t.deadline.After(now) {
+            t.fired = true
+            delete(c.timers, t)
+            due = append(due, t)
+        }
+    }
+    c.mu.Unlock()
+
+    // 잠금 밖에서 알립니다. 이벤트 루프와 교착하지 않습니다.
+    for _, t := range due {
+        t.ch &lt;- now
+    }
+}</code></pre>
+              </div>
+            </div>
+            <div class="codebox" style="margin-top:14px">
+              <div class="code-cap"><span>RPC를 바로 전달하지 않는 가짜 네트워크</span><button class="copy-button" type="button">복사</button></div>
+<pre><code>type queuedRPC struct {
+    from, to NodeID
+    vote   *RequestVoteRequest
+    append *AppendEntriesRequest
+    reply  chan any
+}
+
+type SimNetwork struct {
+    mu      sync.Mutex
+    nodes   map[NodeID]*Node
+    queue   []*queuedRPC
+    blocked map[[2]NodeID]bool
+}
+
+type SimTransport struct { from NodeID; network *SimNetwork }
+
+func (t *SimTransport) RequestVote(ctx context.Context, to NodeID,
+    req RequestVoteRequest) (RequestVoteResponse, error) {
+    call := &amp;queuedRPC{from: t.from, to: to, vote: &amp;req, reply: make(chan any, 1)}
+    t.network.enqueue(call)
+    select {
+    case raw := &lt;-call.reply:
+        return raw.(voteResult).res, raw.(voteResult).err
+    case &lt;-ctx.Done(): return RequestVoteResponse{}, ctx.Err()
+    }
+}
+
+func (t *SimTransport) AppendEntries(ctx context.Context, to NodeID,
+    req AppendEntriesRequest) (AppendEntriesResponse, error) {
+    call := &amp;queuedRPC{from: t.from, to: to, append: &amp;req, reply: make(chan any, 1)}
+    t.network.enqueue(call)
+    select {
+    case raw := &lt;-call.reply:
+        return raw.(appendResult).res, raw.(appendResult).err
+    case &lt;-ctx.Done(): return AppendEntriesResponse{}, ctx.Err()
+    }
+}</code></pre>
+            </div>
+            <div class="codebox" style="margin-top:14px">
+              <div class="code-cap"><span>테스트가 원하는 RPC 한 건만 전달하기</span><button class="copy-button" type="button">복사</button></div>
+<pre><code>func (n *SimNetwork) Deliver(index int) error {
+    n.mu.Lock()
+    call := n.queue[index]
+    n.queue = append(n.queue[:index], n.queue[index+1:]...)
+    blocked := n.blocked[[2]NodeID{call.from, call.to}]
+    target := n.nodes[call.to]
+    n.mu.Unlock()
+
+    if blocked {
+        err := errors.New("시뮬레이션 네트워크에서 차단되었습니다")
+        if call.vote != nil {
+            call.reply &lt;- voteResult{err: err}
+        } else {
+            call.reply &lt;- appendResult{err: err}
+        }
+        return nil
+    }
+    if call.vote != nil {
+        res, err := target.DeliverRequestVote(context.Background(), *call.vote)
+        call.reply &lt;- voteResult{res: res, err: err}
+        return err
+    }
+    res, err := target.DeliverAppendEntries(context.Background(), *call.append)
+    call.reply &lt;- appendResult{res: res, err: err}
+    return err
+}
+
+func (n *SimNetwork) Duplicate(index int) {
+    n.mu.Lock()
+    defer n.mu.Unlock()
+    original := n.queue[index]
+    copied := *original
+    copied.reply = make(chan any, 1)
+    n.queue = append(n.queue, &amp;copied)
+}
+
+func (n *SimNetwork) Partition(a, b NodeID, blocked bool) {
+    n.mu.Lock()
+    defer n.mu.Unlock()
+    n.blocked[[2]NodeID{a, b}] = blocked
+    n.blocked[[2]NodeID{b, a}] = blocked
+}</code></pre>
+              <div class="code-note">차단한 메시지도 오류 응답으로 완료해야 전송 고루틴과 <code>inflight</code> 상태가 실제 시간 제한을 기다리지 않고 정리됩니다. 실패 시에는 가짜 시각, 전달한 RPC 순서, 버린 RPC, 각 노드의 상태 스냅샷을 함께 저장하세요. 같은 시드로 동일한 큐 선택을 반복할 수 있어야 합니다.</div>
+            </div>
+            <div class="codebox" style="margin-top:14px">
+              <div class="code-cap"><span>타이머 경계 테스트</span><button class="copy-button" type="button">복사</button></div>
+<pre><code>func TestElectionTimerResetIgnoresOldDeadline(t *testing.T) {
+    clock := NewFakeClock(time.Unix(0, 0))
+    node := newTestNode(t,
+        withClock(clock),
+        withRandom(fixedRandom(0)), // 항상 최소 대기 시간을 고릅니다.
+        withElectionRange(500*time.Millisecond, 501*time.Millisecond),
+    )
+    ctx, cancel := context.WithCancel(context.Background())
+    defer cancel()
+    go node.Run(ctx)
+
+    clock.Advance(499 * time.Millisecond)
+    require.Equal(t, "follower", mustStatus(t, node).Role)
+
+    deliverValidHeartbeat(t, node, 1, "n2") // 새 500ms를 설정합니다.
+    clock.Advance(1 * time.Millisecond)      // 옛 만료 시각입니다.
+    require.Equal(t, "follower", mustStatus(t, node).Role)
+
+    clock.Advance(499 * time.Millisecond)
+    require.Eventually(t, func() bool {
+        return mustStatus(t, node).Role == "candidate"
+    }, time.Second, time.Millisecond)
+}
+
+func mustStatus(t *testing.T, node *Node) Status {
+    t.Helper()
+    status, err := node.Status(context.Background())
+    require.NoError(t, err)
+    return status
+}</code></pre>
+              <div class="code-note"><code>deliverValidHeartbeat</code>는 <code>DeliverAppendEntries</code>로 색인 0·임기 0인 빈 요청을 보내고 성공 응답을 확인하는 테스트 도우미입니다. 상태 조회도 이벤트 큐를 통하므로 <code>-race</code>에서 안전합니다.</div>
+            </div>
+            <div class="codebox" style="margin-top:14px">
+              <div class="code-cap"><span>반복해서 돌릴 검증 명령</span><button class="copy-button" type="button">복사</button></div>
+<pre><code>go test ./...
+go test -race ./...
+go test ./internal/raft -run TestElection -count=100
+
+go test ./internal/sim \
+  -run TestRandomSchedules \
+  -seeds 10000 \
+  -max-steps 5000
+
+# 통합 테스트는 실패한 시드와 RPC 기록을 함께 남깁니다.
+go test ./integration -run TestLeaderPartition -count=50</code></pre>
+            </div>
+          </div>
+        </article>
+
+        <h3 style="margin-top:24px">코드 안에서 계속 검사할 조건</h3>
+        <div class="grid cols-2">
+          <article class="panel"><ul><li><code>currentTerm</code>, <code>commitIndex</code>, <code>lastApplied</code>는 줄어들지 않습니다.</li><li><code>lastApplied ≤ commitIndex ≤ lastLogIndex</code>가 항상 성립합니다.</li><li>같은 임기에 서로 다른 후보에게 표를 주지 않습니다.</li><li>같은 색인을 두 번 적용하지 않습니다.</li></ul></article>
+          <article class="panel"><ul><li>같은 임기의 리더가 두 명 동시에 존재하지 않습니다.</li><li>성공으로 응답한 로그 앞부분이 실제 저장소에 존재합니다.</li><li>확인한 <code>matchIndex</code>는 오래된 응답 때문에 줄어들지 않습니다.</li><li>같은 색인까지 적용한 노드들의 명령 해시가 일치합니다.</li></ul></article>
+        </div>
+
+        <h3 style="margin-top:24px">사람과 테스트가 함께 볼 상태 엔드포인트</h3>
+        <p>상태 조회도 <code>Node</code> 필드를 다른 고루틴에서 직접 읽지 않고 <code>Status(ctx)</code> 이벤트로 요청합니다. 그래야 경쟁 조건 없이 한 시점의 일관된 상태를 볼 수 있습니다.</p>
+        <div class="grid cols-2">
+          <div class="codebox">
+            <div class="code-cap"><span>GET /debug/raft 응답 예</span><button class="copy-button" type="button">복사</button></div>
+<pre><code>{
+  "node_id": "n2",
+  "role": "leader",
+  "term": 17,
+  "leader_id": "n2",
+  "voted_for": "n2",
+  "commit_index": 842,
+  "last_applied": 842,
+  "last_log_index": 842,
+  "last_log_term": 17,
+  "peers": {
+    "n1": {"match": 842, "next": 843, "active": true},
+    "n3": {"match": 839, "next": 840, "active": true}
+  }
+}</code></pre>
+          </div>
+          <article class="panel"><h3>이 엔드포인트에는 무엇을 넣을까요?</h3><p>현재 역할과 임기, 알려진 리더, 마지막 로그의 위치와 임기, 커밋 및 적용 위치를 넣습니다. 리더라면 팔로워별 <code>nextIndex</code>와 <code>matchIndex</code>도 보여주세요. 명령 내용이나 자격 증명처럼 민감한 값은 넣지 않습니다.</p></article>
+        </div>
+
+        <h3 style="margin-top:24px">지금까지의 완료 상태를 기록합니다</h3>
+        <p class="progress-text" id="progressText">완료 0 / 10 — 체크 상태는 이 브라우저에만 저장됩니다.</p>
+        <div class="progress-line" aria-hidden="true"><div class="progress-fill" id="progressFill"></div></div>
+        <div class="checklist" id="checklist">
+          <div class="check-row"><input id="c1" type="checkbox" data-check="single-leader"><label for="c1"><b>안정된 구간에는 리더가 한 명만 있습니다.</b><br>여러 선거 대기 시간이 지나도 모든 노드가 같은 임기와 리더를 보고합니다.</label><small>선거</small></div>
+          <div class="check-row"><input id="c2" type="checkbox" data-check="replicate"><label for="c2"><b>성공한 쓰기는 과반에 복제되고 순서대로 적용됩니다.</b><br>클라이언트 응답 시점과 커밋 시점을 사건 기록에서 확인했습니다.</label><small>복제</small></div>
+          <div class="check-row"><input id="c3" type="checkbox" data-check="follower-crash"><label for="c3"><b>팔로워 한 대가 멈춰도 쓰기가 계속됩니다.</b><br>복구한 팔로워가 로그를 따라잡는 것도 확인했습니다.</label><small>가용성</small></div>
+          <div class="check-row"><input id="c4" type="checkbox" data-check="leader-crash"><label for="c4"><b>리더를 종료해도 성공한 쓰기가 남습니다.</b><br>새 리더가 더 높은 임기에서 선출되고 기존 값을 읽을 수 있습니다.</label><small>교체</small></div>
+          <div class="check-row"><input id="c5" type="checkbox" data-check="minority"><label for="c5"><b>소수 쪽에 고립된 노드는 쓰기와 최신 읽기를 성공시키지 않습니다.</b><br>과반 쪽에서만 새 리더가 선출되고 커밋이 진행됩니다.</label><small>단절</small></div>
+          <div class="check-row"><input id="c6" type="checkbox" data-check="heal"><label for="c6"><b>연결이 복구되면 옛 리더가 팔로워로 돌아갑니다.</b><br>커밋되지 않은 충돌 로그만 새 리더의 로그로 교정됩니다.</label><small>복구</small></div>
+          <div class="check-row"><input id="c7" type="checkbox" data-check="crashpoints"><label for="c7"><b>저장 과정의 모든 강제 종료 지점을 통과했습니다.</b><br>재시작 뒤 이중 투표와 성공한 로그 유실이 없습니다.</label><small>디스크</small></div>
+          <div class="check-row"><input id="c8" type="checkbox" data-check="race"><label for="c8"><b>경쟁 조건 검사와 무작위 순서 테스트가 통과합니다.</b><br><code>go test -race ./...</code>와 저장된 시드 반복을 실행했습니다.</label><small>Go</small></div>
+          <div class="check-row"><input id="c9" type="checkbox" data-check="linear"><label for="c9"><b>동시 읽기와 쓰기 기록이 선형화 가능합니다.</b><br>실패하면 Porcupine 시각화 파일을 보존합니다.</label><small>클라이언트</small></div>
+          <div class="check-row"><input id="c10" type="checkbox" data-check="snapshot"><label for="c10"><b>기본 구현이 안정되어 확장 단계로 넘어갈 준비가 됐습니다.</b><br>스냅샷을 붙이기 전에 위 아홉 항목을 모두 확인했습니다.</label><small>확장</small></div>
+        </div>
+      </section>
+
+      <section id="assembly">
+        <div class="section-head">
+          <span class="section-index">9단계</span>
+          <h2>실행 파일에서 모든 부품을 조립합니다</h2>
+          <p class="section-deck">지금까지 만든 알고리즘, 파일 저장소, HTTP 전송, 키-값 상태 머신을 <code>cmd/raftd/main.go</code>에서 연결합니다. 이 단계가 끝나야 뒤의 Podman 명령이 실제 실행 경로를 갖습니다.</p>
+        </div>
+
+        <article class="build-step">
+          <div class="build-no">17</div>
+          <div>
+            <h3>플래그를 읽고 채널·노드·서버를 같은 수명으로 실행합니다</h3>
+            <div class="codebox">
+              <div class="code-cap"><span>실행 플래그를 Raft 설정으로 바꾸기</span><button class="copy-button" type="button">복사</button></div>
+<pre><code>type runtimeConfig struct {
+    Raft       raft.Config
+    PeerListen string
+    APIListen  string
+    Advertise  string
+    DataDir    string
+    Peers      map[raft.NodeID]string
+}
+
+func mustParseFlags() runtimeConfig {
+    id := flag.String("id", "", "고유한 노드 ID")
+    peerListen := flag.String("peer-listen", ":7000", "피어 RPC 주소")
+    apiListen := flag.String("api-listen", ":8080", "클라이언트와 상태 API 주소")
+    advertise := flag.String("advertise", "", "다른 노드에 알릴 피어 주소")
+    peersRaw := flag.String("peers", "", "n1=host:port,n2=host:port 형식")
+    dataDir := flag.String("data-dir", "", "Raft 상태 디렉터리")
+    heartbeat := flag.Duration("heartbeat", 100*time.Millisecond, "하트비트 간격")
+    electionMin := flag.Duration("election-min", 500*time.Millisecond, "최소 선거 대기 시간")
+    electionMax := flag.Duration("election-max", 900*time.Millisecond, "최대 선거 대기 시간")
+    flag.Parse()
+
+    peers, err := parsePeers(*peersRaw)
+    if err != nil { log.Fatal(err) }
+    voters := sortedNodeIDs(peers) // 모든 노드가 같은 순서를 사용합니다.
+    cfg := runtimeConfig{
+        PeerListen: *peerListen, APIListen: *apiListen,
+        Advertise: *advertise, DataDir: *dataDir, Peers: peers,
+        Raft: raft.Config{
+            ID: raft.NodeID(*id), Voters: voters,
+            HeartbeatInterval: *heartbeat,
+            ElectionTimeoutMin: *electionMin,
+            ElectionTimeoutMax: *electionMax,
+            InboxSize: 256, MaxAppendEntries: 64,
+        },
+    }
+    if cfg.DataDir == "" || cfg.Advertise == "" {
+        log.Fatal("--data-dir와 --advertise가 필요합니다")
+    }
+    if err := cfg.Raft.Validate(); err != nil { log.Fatal(err) }
+    return cfg
+}</code></pre>
+              <div class="code-note"><code>parsePeers</code>는 빈 항목, 중복 ID, 잘못된 <code>host:port</code>를 거절해야 합니다. <code>sortedNodeIDs</code>로 노드 순서를 고정하면 로그와 테스트 출력이 실행마다 달라지지 않습니다.</div>
+            </div>
+            <div class="codebox" style="margin-top:14px">
+              <div class="code-cap"><span>cmd/raftd/main.go의 조립 순서</span><button class="copy-button" type="button">복사</button></div>
+<pre><code>func main() {
+    cfg := mustParseFlags()
+    ctx, stop := signal.NotifyContext(context.Background(),
+        os.Interrupt, syscall.SIGTERM)
+    defer stop()
+
+    store, err := storage.OpenFileStorage(cfg.DataDir)
+    if err != nil { log.Fatal(err) }
+
+    applyCh := make(chan []raft.Entry, 16)
+    appliedCh := make(chan raft.Applied, 16)
+    sm := kv.New()
+    httpClient := transport.NewHTTPClient(cfg.Peers)
+
+    node, err := raft.NewNode(cfg.Raft, raft.Dependencies{
+        Clock: raft.NewRealClock(),
+        Random: rand.New(rand.NewSource(time.Now().UnixNano())),
+        Storage: store,
+        Transport: httpClient,
+        ApplyCh: applyCh,
+        AppliedCh: appliedCh,
+    })
+    if err != nil {
+        log.Fatal(err)
+    }
+
+    peerMux := http.NewServeMux()
+    transport.NewHTTPServer(node).RegisterHandlers(peerMux)
+    peerServer := &amp;http.Server{
+        Addr: cfg.PeerListen, Handler: peerMux,
+        ReadHeaderTimeout: 2 * time.Second,
+    }
+
+    apiMux := http.NewServeMux()
+    apiMux.HandleFunc("POST /v1/command", func(w http.ResponseWriter, r *http.Request) {
+        command, err := io.ReadAll(io.LimitReader(r.Body, 1&lt;&lt;20))
+        if err != nil { http.Error(w, "요청을 읽지 못했습니다", 400); return }
+        result, err := node.Propose(r.Context(), command)
+        if err != nil { http.Error(w, err.Error(), http.StatusServiceUnavailable); return }
+        w.Header().Set("Content-Type", "application/octet-stream")
+        w.Write(result.Value)
+    })
+    apiMux.HandleFunc("GET /debug/raft", func(w http.ResponseWriter, r *http.Request) {
+        status, err := node.Status(r.Context())
+        if err != nil { http.Error(w, err.Error(), 503); return }
+        w.Header().Set("Content-Type", "application/json")
+        json.NewEncoder(w).Encode(status)
+    })
+    apiMux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
+        if _, err := node.Status(r.Context()); err != nil {
+            http.Error(w, "not ready", 503); return
+        }
+        w.WriteHeader(http.StatusNoContent)
+    })
+    apiServer := &amp;http.Server{
+        Addr: cfg.APIListen, Handler: apiMux,
+        ReadHeaderTimeout: 2 * time.Second,
+    }
+
+    group, ctx := errgroup.WithContext(ctx)
+    group.Go(func() error { return node.Run(ctx) })
+    group.Go(func() error { return raft.RunApplier(ctx, applyCh, appliedCh, sm) })
+    group.Go(func() error { return serveHTTP(ctx, peerServer) })
+    group.Go(func() error { return serveHTTP(ctx, apiServer) })
+    if err := group.Wait(); err != nil &amp;&amp; !errors.Is(err, context.Canceled) {
+        log.Fatal(err)
+    }
+}
+
+func serveHTTP(ctx context.Context, server *http.Server) error {
+    go func() {
+        &lt;-ctx.Done()
+        shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+        defer cancel()
+        server.Shutdown(shutdownCtx)
+    }()
+    err := server.ListenAndServe()
+    if errors.Is(err, http.ErrServerClosed) { return nil }
+    return err
+}</code></pre>
+            </div>
+            <div class="step-grid">
+              <div class="step-box"><h4>필수 플래그</h4><p><code>--id</code>, <code>--peer-listen</code>, <code>--api-listen</code>, <code>--advertise</code>, <code>--peers</code>, <code>--data-dir</code>, 하트비트 간격, 선거 대기 시간의 최솟값과 최댓값을 받습니다.</p></div>
+              <div class="step-box"><h4>시작 순서</h4><p>설정을 검증하고 저장소를 연 뒤 노드를 만듭니다. 그다음 적용 루프, Raft 이벤트 루프, HTTP 서버를 같은 취소 컨텍스트 아래에서 시작합니다.</p></div>
+              <div class="step-box"><h4>종료 순서</h4><p>새 HTTP 요청을 멈추고 이벤트 루프와 적용 루프를 취소합니다. 저장 중인 작업이 있다면 완료 또는 실패를 명확히 한 뒤 파일을 닫습니다.</p></div>
+              <div class="step-box"><h4>준비 상태</h4><p>프로세스가 떠 있다는 것과 Raft가 요청을 받을 준비가 됐다는 것을 구분하세요. 저장소 복구와 노드 생성이 끝난 뒤에만 readiness를 성공으로 반환합니다.</p></div>
+            </div>
+            <div class="codebox" style="margin-top:14px">
+              <div class="code-cap"><span>컨테이너로 옮기기 전 로컬 3프로세스 확인</span><button class="copy-button" type="button">복사</button></div>
+<pre><code>PEERS='n1=127.0.0.1:17001,n2=127.0.0.1:17002,n3=127.0.0.1:17003'
+
+go run ./cmd/raftd --id n1 --peer-listen :17001 --api-listen :18081 --advertise 127.0.0.1:17001 --peers "$PEERS" --data-dir /tmp/raft-n1
+go run ./cmd/raftd --id n2 --peer-listen :17002 --api-listen :18082 --advertise 127.0.0.1:17002 --peers "$PEERS" --data-dir /tmp/raft-n2
+go run ./cmd/raftd --id n3 --peer-listen :17003 --api-listen :18083 --advertise 127.0.0.1:17003 --peers "$PEERS" --data-dir /tmp/raft-n3</code></pre>
+              <div class="code-note">세 명령은 서로 다른 터미널에서 실행하세요. 로컬 시험 디렉터리도 노드마다 반드시 달라야 합니다.</div>
+            </div>
+            <div class="exit-gate"><strong>Podman 단계로 넘어가기 전에</strong>로컬 프로세스 세 개가 리더 한 명을 선출하고 명령을 복제해야 합니다. 한 프로세스를 <code>Ctrl-C</code>로 종료했다가 같은 데이터 디렉터리로 다시 실행했을 때 로그를 따라잡는지도 확인합니다.</div>
+          </div>
+        </article>
+      </section>
+
+      <section id="podman">
+        <div class="section-head">
+          <span class="section-index">10단계</span>
+          <h2>Podman에서 세 노드를 실제로 실행합니다</h2>
+          <p class="section-deck">이제 메모리 시뮬레이션을 통과한 코드를 실제 프로세스로 띄웁니다. 한 Podman machine 안에 컨테이너 세 개와 서로 다른 볼륨 세 개를 만들겠습니다.</p>
+        </div>
+
+        <div class="topology-choice">
+          <article class="topology recommended"><strong class="kicker">이 안내서에서 사용하는 구성</strong><h3>Podman machine 한 대<br>Raft 컨테이너 세 개</h3><p>프로세스 종료, 네트워크 단절, 지연, 패킷 손실, 노드별 재시작을 빠르게 반복할 수 있습니다. 프로토콜 구현을 검증하기에는 충분히 유용합니다.</p></article>
+          <article class="topology blocked"><strong class="kicker">별도의 기반 시설이 필요한 구성</strong><h3>독립 Linux VM 세 대<br>각 VM에 Podman 하나</h3><p>가상 머신과 커널의 장애까지 서로 분리하고 싶을 때 사용합니다. 로컬 알고리즘 개발을 마친 뒤 진행해도 늦지 않습니다.</p></article>
+        </div>
+        <div class="notice danger" style="margin-top:14px"><div><strong>Podman machine을 세 대 동시에 띄우는 방식은 사용할 수 없습니다</strong><p>공식 <code>podman machine start</code> 문서는 관리형 가상 머신을 동시에 한 대만 활성화할 수 있다고 명시합니다. 이름이 다른 machine을 여러 개 만들어 둘 수는 있지만 세 대를 동시에 실행해 Raft 클러스터로 쓰는 구성은 지원되지 않습니다.</p></div></div>
+
+        <article class="build-step" style="margin-top:18px">
+          <div class="build-no">18</div>
+          <div>
+            <h3>먼저 Podman machine과 전용 네트워크를 준비합니다</h3>
+            <div class="codebox">
+              <div class="code-cap"><span>macOS 호스트에서 실행</span><button class="copy-button" type="button">복사</button></div>
+<pre><code>podman version
+podman machine init --cpus 4 --memory 6144 --disk-size 40 raft-lab
+podman machine start raft-lab
+podman machine inspect raft-lab
+podman system connection list
+
+# 기본 연결이 다른 곳을 가리킬 때만 바꿉니다.
+podman system connection default raft-lab
+
+podman network create raftnet
+for n in 1 2 3; do
+  podman volume create "raft-n${n}-data"
+done</code></pre>
+              <div class="code-note">이 문서를 편집한 환경에는 Podman 명령이 설치되어 있지 않아 위 명령을 직접 실행하지 못했습니다. 사용 중인 Podman 버전의 <code>podman machine init --help</code>와 공식 문서를 함께 확인하세요.</div>
+            </div>
+            <p style="margin-top:12px">세 노드의 데이터 디렉터리에 같은 호스트 폴더를 연결하지 마세요. 각 노드는 독립된 안정 저장소를 가져야 하므로 서로 다른 named volume을 사용합니다.</p>
+          </div>
+        </article>
+
+        <article class="build-step" style="margin-top:18px">
+          <div class="build-no">19</div>
+          <div>
+            <h3>실행 파일을 이미지로 만들고 세 노드를 띄웁니다</h3>
+            <div class="grid cols-2">
+              <div class="codebox">
+                <div class="code-cap"><span>Containerfile</span><button class="copy-button" type="button">복사</button></div>
+<pre><code>ARG GO_VERSION=1.25
+FROM docker.io/library/golang:${GO_VERSION} AS build
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+RUN CGO_ENABLED=0 go build -trimpath -o /out/raftd ./cmd/raftd
+
+FROM quay.io/fedora/fedora-minimal:latest
+RUN microdnf install -y iproute procps-ng &amp;&amp; microdnf clean all
+COPY --from=build /out/raftd /usr/local/bin/raftd
+USER 1000:1000
+ENTRYPOINT ["/usr/local/bin/raftd"]</code></pre>
+              </div>
+              <div class="codebox">
+                <div class="code-cap"><span>이미지 만들기</span><button class="copy-button" type="button">복사</button></div>
+<pre><code>podman build -t localhost/raft-lab:dev .
+podman image inspect localhost/raft-lab:dev
+
+PEERS='n1=raft-n1:7000,n2=raft-n2:7000,n3=raft-n3:7000'</code></pre>
+                <div class="code-note">Go 버전은 프로젝트의 <code>go.mod</code>에 맞추세요.</div>
+              </div>
+            </div>
+            <div class="codebox" style="margin-top:14px">
+              <div class="code-cap"><span>세 노드 실행</span><button class="copy-button" type="button">복사</button></div>
+<pre><code>for n in 1 2 3; do
+  podman run -d \
+    --name "raft-n${n}" --hostname "raft-n${n}" \
+    --network raftnet \
+    -p "$((18080+n)):8080" \
+    --userns keep-id \
+    -v "raft-n${n}-data:/var/lib/raft:U" \
+    localhost/raft-lab:dev \
+    --id "n${n}" \
+    --peer-listen :7000 \
+    --api-listen :8080 \
+    --advertise "raft-n${n}:7000" \
+    --peers "$PEERS" \
+    --data-dir /var/lib/raft
+done
+
+podman ps
+curl -s http://127.0.0.1:18081/debug/raft
+curl -s http://127.0.0.1:18082/debug/raft
+curl -s http://127.0.0.1:18083/debug/raft</code></pre>
+              <div class="code-note"><code>--id</code> 같은 플래그 이름은 이 문서에서 제안한 실행 인터페이스입니다. 실제 구현에 맞게 바꾸세요. 피어 주소에는 <code>localhost</code>가 아니라 컨테이너 DNS 이름을 사용해야 합니다. <code>:U</code>는 named volume의 소유권을 컨테이너 사용자에 맞게 조정하므로 기존 데이터가 있는 볼륨에서는 적용 전에 <code>podman volume inspect</code>로 대상을 확인하세요.</div>
+            </div>
+            <div class="codebox" style="margin-top:14px">
+              <div class="code-cap"><span>세 노드의 안정 상태를 자동으로 판정하기</span><button class="copy-button" type="button">복사</button></div>
+<pre><code>python3 - &lt;&lt;'PY'
+import json, sys, time, urllib.request
+
+urls = [f"http://127.0.0.1:{port}/debug/raft" for port in (18081, 18082, 18083)]
+last_error = ""
+for attempt in range(40):
+    try:
+        states = []
+        for url in urls:
+            with urllib.request.urlopen(url, timeout=1) as response:
+                states.append(json.load(response))
+
+        leaders = [s for s in states if s["role"] == "leader"]
+        terms = {s["term"] for s in states}
+        known_leaders = {s["leader_id"] for s in states}
+        bounds_ok = all(
+            s["last_applied"] &lt;= s["commit_index"] &lt;= s["last_log_index"]
+            for s in states
+        )
+        progress_ok = all(
+            peer["match"] &lt; peer["next"]
+            for leader in leaders
+            for peer in leader.get("peers", {}).values()
+        )
+        stable = (
+            len(leaders) == 1
+            and len(terms) == 1
+            and known_leaders == {leaders[0]["node_id"]}
+            and bounds_ok
+            and progress_ok
+        )
+        if stable:
+            print(json.dumps(states, ensure_ascii=False, indent=2))
+            print(f"정상: 임기 {leaders[0]['term']}, 리더 {leaders[0]['node_id']}")
+            sys.exit(0)
+        last_error = (
+            f"리더={len(leaders)}, 임기={sorted(terms)}, "
+            f"알려진 리더={sorted(known_leaders)}, "
+            f"색인 경계={bounds_ok}, 복제 진척도={progress_ok}"
+        )
+    except Exception as error:
+        last_error = str(error)
+    time.sleep(0.25)
+
+print("안정 상태를 확인하지 못했습니다:", last_error, file=sys.stderr)
+sys.exit(1)
+PY</code></pre>
+              <div class="code-note">선거 중인 짧은 순간을 실패로 판정하지 않도록 최대 10초 동안 반복합니다. 그래도 통과하지 못하면 마지막 관측값을 출력하고 종료 코드 1을 반환합니다. 이 판정 스크립트는 가짜 상태 서버에서 단일 리더를 정상으로 받아들이고, 같은 임기의 리더 두 명을 오류로 거절하는 것을 실행 검증했습니다.</div>
+            </div>
+            <div class="exit-gate"><strong>정상적으로 기동되었는지 확인하는 방법</strong>세 응답 중 정확히 하나만 <code>leader</code>여야 하고, 세 노드가 같은 임기와 같은 리더 ID를 보여야 합니다. 잠시 기다려도 임기가 계속 빠르게 증가한다면 네트워크 주소나 선거 타이머부터 확인하세요.</div>
+          </div>
+        </article>
+
+        <article class="build-step" style="margin-top:18px">
+          <div class="build-no">20</div>
+          <div>
+            <h3>쉬운 장애부터 하나씩 넣어 봅니다</h3>
+            <p>장애를 여러 개 한꺼번에 넣지 마세요. 먼저 정상 상태를 기록하고, 장애 하나를 넣고, 기대한 변화가 일어나는지 본 뒤 원상 복구합니다.</p>
+            <div class="grid cols-2">
+              <div class="codebox"><div class="code-cap"><span>리더 프로세스 종료와 재시작</span><button class="copy-button" type="button">복사</button></div>
+<pre><code># 상태 엔드포인트에서 실제 리더를 확인한 뒤 실행합니다.
+podman kill --signal KILL raft-n1
+
+# 남은 두 노드가 새 리더를 뽑았는지 확인합니다.
+curl -s http://127.0.0.1:18082/debug/raft
+curl -s http://127.0.0.1:18083/debug/raft
+
+# 기존 데이터를 그대로 붙여 다시 시작합니다.
+podman start raft-n1
+podman logs --since 2m raft-n1</code></pre></div>
+              <div class="codebox"><div class="code-cap"><span>한 노드를 네트워크에서 격리</span><button class="copy-button" type="button">복사</button></div>
+<pre><code>podman network disconnect --force raftnet raft-n1
+
+# 과반 쪽에서는 새 리더가 생기고 쓰기가 계속되어야 합니다.
+# 고립된 n1은 쓰기를 성공시켜서는 안 됩니다.
+
+podman network connect raftnet raft-n1
+podman network inspect raftnet</code></pre></div>
+              <div class="codebox"><div class="code-cap"><span>지연과 손실 넣기</span><button class="copy-button" type="button">복사</button></div>
+<pre><code># 이 실험은 컨테이너를 --cap-add NET_ADMIN으로 실행해야 합니다.
+podman exec raft-n2 tc qdisc add dev eth0 root netem \
+  delay 250ms 60ms loss 10% reorder 5%
+
+# 실험이 끝나면 반드시 원상 복구합니다.
+podman exec raft-n2 tc qdisc del dev eth0 root</code></pre></div>
+              <div class="codebox"><div class="code-cap"><span>데이터를 보존한 채 컨테이너 재생성</span><button class="copy-button" type="button">복사</button></div>
+<pre><code>podman rm -f raft-n3
+
+# 같은 raft-n3-data 볼륨을 붙여 다시 실행합니다.
+# 그러면 새 설치가 아니라 재시작 복구를 시험하게 됩니다.
+
+# 볼륨 삭제는 별도의 파괴적 작업입니다.
+podman volume inspect raft-n3-data
+# podman volume rm raft-n3-data</code></pre></div>
+            </div>
+          </div>
+        </article>
+      </section>
+
+      <section id="next">
+        <div class="section-head">
+          <span class="section-index">11단계</span>
+          <h2>기본 구현이 안정된 뒤에 기능을 넓힙니다</h2>
+          <p class="section-deck">스냅샷과 멤버 변경은 단순한 부가 기능이 아니라 로그 경계와 과반 계산을 바꿉니다. 앞 단계의 검증을 모두 통과한 뒤 별도의 작업으로 진행하세요.</p>
+        </div>
+        <div class="grid cols-2">
+          <article class="panel"><h3>먼저 스냅샷을 추가합니다</h3><p>적용까지 끝난 상태만 스냅샷으로 만듭니다. 마지막으로 포함된 색인과 임기를 함께 저장하고, 스냅샷 파일이 완전히 동기화된 뒤에만 이전 로그를 삭제합니다. 스냅샷을 설치할 때 경계 색인과 임기가 모두 같을 때만 뒤쪽 로그를 보존할 수 있습니다.</p></article>
+          <article class="panel"><h3>멤버 변경은 공동 합의로 구현합니다</h3><p>기존 구성과 새 구성을 한 번에 바꾸면 서로 겹치지 않는 두 과반이 각자 결정을 내릴 수 있습니다. 공동 구성에서는 기존 노드 집합과 새 노드 집합에서 각각 과반을 얻어야 합니다. 고정 3노드용 과반 함수를 그대로 재사용하지 마세요.</p></article>
+          <article class="panel"><h3>그다음 성능을 다듬습니다</h3><p>충돌 임기 힌트, 여러 항목 묶음 전송, 파이프라이닝, 전송 중인 바이트 제한을 차례로 붙일 수 있습니다. 최적화 전후에 같은 결정적 테스트를 실행해 의미가 달라지지 않았는지 확인합니다.</p></article>
+          <article class="panel"><h3>마지막에 운영 기능을 더합니다</h3><p>사전 투표(pre-vote), 과반 연결 확인, 리더 전환, 지표와 경보를 추가합니다. 이런 기능은 불필요한 선거와 운영 장애를 줄여 주지만 기본 안전성 규칙을 대신하지는 않습니다.</p></article>
+        </div>
+      </section>
+
+      <section id="coverage">
+        <div class="section-head">
+          <span class="section-index">구현 누락 점검표</span>
+          <h2>각 기능이 코드, 실행 경로, 테스트까지 이어졌는지 확인합니다</h2>
+          <p class="section-deck">개념 설명만 있고 실제 호출 경로나 테스트가 빠진 부분을 찾기 위한 표입니다. 기본 3노드 구현은 네 칸이 모두 채워져야 완료로 봅니다.</p>
+        </div>
+        <div class="coverage-wrap">
+          <table class="coverage-table">
+            <thead><tr><th>기능</th><th>자료형·설정</th><th>실행 경로</th><th>경계 조건</th><th>테스트</th><th>문서 위치</th></tr></thead>
+            <tbody>
+              <tr><td>노드 생성과 복구</td><td class="coverage-yes">✓</td><td class="coverage-yes">✓</td><td class="coverage-yes">✓</td><td class="coverage-yes">✓</td><td>1단계</td></tr>
+              <tr><td>선거 타이머</td><td class="coverage-yes">✓</td><td class="coverage-yes">✓</td><td class="coverage-yes">✓</td><td class="coverage-yes">✓</td><td>2단계</td></tr>
+              <tr><td>하트비트 타이머</td><td class="coverage-yes">✓</td><td class="coverage-yes">✓</td><td class="coverage-yes">✓</td><td class="coverage-yes">✓</td><td>2단계</td></tr>
+              <tr><td>리더 선거</td><td class="coverage-yes">✓</td><td class="coverage-yes">✓</td><td class="coverage-yes">✓</td><td class="coverage-yes">✓</td><td>3단계</td></tr>
+              <tr><td>로그 일치와 교정</td><td class="coverage-yes">✓</td><td class="coverage-yes">✓</td><td class="coverage-yes">✓</td><td class="coverage-yes">✓</td><td>4단계</td></tr>
+              <tr><td>리더 복제 진척도</td><td class="coverage-yes">✓</td><td class="coverage-yes">✓</td><td class="coverage-yes">✓</td><td class="coverage-yes">✓</td><td>4단계</td></tr>
+              <tr><td>커밋과 적용</td><td class="coverage-yes">✓</td><td class="coverage-yes">✓</td><td class="coverage-yes">✓</td><td class="coverage-yes">✓</td><td>4·7단계</td></tr>
+              <tr><td>디스크 저장과 재시작</td><td class="coverage-yes">✓</td><td class="coverage-yes">✓</td><td class="coverage-yes">✓</td><td class="coverage-yes">✓</td><td>5단계</td></tr>
+              <tr><td>실제 RPC 전송</td><td class="coverage-yes">✓</td><td class="coverage-yes">✓</td><td class="coverage-yes">✓</td><td class="coverage-yes">✓</td><td>6단계</td></tr>
+              <tr><td>클라이언트 제안·재시도</td><td class="coverage-yes">✓</td><td class="coverage-yes">✓</td><td class="coverage-yes">✓</td><td class="coverage-yes">✓</td><td>7단계</td></tr>
+              <tr><td>실행 파일 조립·종료</td><td class="coverage-yes">✓</td><td class="coverage-yes">✓</td><td class="coverage-yes">✓</td><td class="coverage-yes">✓</td><td>9단계</td></tr>
+              <tr><td>스냅샷</td><td class="coverage-later">후속 단계</td><td class="coverage-later">후속 단계</td><td class="coverage-later">후속 단계</td><td class="coverage-later">후속 단계</td><td>10단계 개요</td></tr>
+              <tr><td>멤버 변경</td><td class="coverage-later">후속 단계</td><td class="coverage-later">후속 단계</td><td class="coverage-later">후속 단계</td><td class="coverage-later">후속 단계</td><td>10단계 개요</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="traps">
+        <div class="section-head">
+          <span class="section-index">구현 중 막혔을 때</span>
+          <h2>증상과 가까운 실수를 찾아봅니다</h2>
+          <p class="section-deck">테스트가 가끔만 실패한다면 대부분 메시지 순서, 타이머 초기화, 저장 완료 시점 중 하나가 어긋난 경우입니다. 검색창에 증상이나 함수 이름을 입력해 보세요.</p>
+        </div>
+        <div class="filter-row">
+          <label class="sr-only" for="pitfallSearch" style="position:absolute;left:-9999px">실수 검색</label>
+          <input class="search" id="pitfallSearch" type="search" placeholder="예: 타이머, 하트비트, fsync, 오래된 응답, 스냅샷">
+          <span class="filter-count" id="pitfallCount">14 / 14</span>
+        </div>
+        <div class="pitfall-grid" id="pitfallGrid">
+          <article class="pitfall" data-search="timer requestvote election livelock 타이머 선거"><div class="pitfall-top"><h3>거절한 투표 요청에도 타이머를 다시 시작합니다</h3><span class="severity critical">매우 위험</span></div><p>오래된 후보가 계속 요청을 보내면 정상적인 선거가 시작되지 않을 수 있습니다. 현재 리더의 유효한 연락을 받았거나 실제로 표를 주었을 때만 타이머를 다시 시작하세요.</p></article>
+          <article class="pitfall" data-search="heartbeat truncate appendentries log 삭제"><div class="pitfall-top"><h3>짧은 하트비트가 팔로워 로그를 지웁니다</h3><span class="severity critical">매우 위험</span></div><p>하트비트가 짧다는 이유로 뒤쪽 로그를 지우면 안 됩니다. 새 항목이 같은 위치의 기존 항목과 다른 임기를 가질 때만 충돌한 뒤쪽 로그를 삭제합니다.</p></article>
+          <article class="pitfall" data-search="commit old term current term majority 이전 임기"><div class="pitfall-top"><h3>이전 임기의 항목을 복제 수만 세어 커밋합니다</h3><span class="severity critical">매우 위험</span></div><p>복제 수를 세어 직접 커밋할 수 있는 것은 현재 임기의 항목뿐입니다. 현재 임기 항목이 커밋되면 그 앞의 이전 임기 항목이 함께 커밋됩니다.</p></article>
+          <article class="pitfall" data-search="term response higher stepdown 응답"><div class="pitfall-top"><h3>RPC 응답의 더 큰 임기를 무시합니다</h3><span class="severity critical">매우 위험</span></div><p>요청뿐 아니라 응답에도 더 큰 임기가 들어올 수 있습니다. 모든 요청과 응답에서 임기를 먼저 확인하고 더 크면 팔로워로 돌아가세요.</p></article>
+          <article class="pitfall" data-search="stale reply nextindex matchindex response race 오래된 응답"><div class="pitfall-top"><h3>늦은 실패 응답이 복제 진척도를 뒤로 돌립니다</h3><span class="severity critical">매우 위험</span></div><p>병렬 요청의 옛 실패가 최신 성공보다 늦게 도착할 수 있습니다. 요청 번호를 확인하고 이미 확인한 <code>matchIndex</code>를 줄이지 마세요.</p></article>
+          <article class="pitfall" data-search="fsync storage persistence durable vote log 저장"><div class="pitfall-top"><h3>응답을 보낸 뒤 비동기로 저장합니다</h3><span class="severity critical">매우 위험</span></div><p>투표나 로그 복제 성공을 먼저 알린 뒤 저장하면 갑작스러운 종료 때 약속한 상태가 사라집니다. 동기화가 끝난 뒤에만 응답하세요.</p></article>
+          <article class="pitfall" data-search="lock mutex deadlock apply callback go 동시성"><div class="pitfall-top"><h3>Raft 잠금을 잡은 채 애플리케이션을 호출합니다</h3><span class="severity">위험</span></div><p>애플리케이션이 다시 Raft를 호출하면 교착 상태가 생길 수 있습니다. 전용 적용 루프로 넘기고 Raft 잠금 밖에서 실행하세요.</p></article>
+          <article class="pitfall" data-search="candidate log uptodate index term vote 최신성"><div class="pitfall-top"><h3>마지막 로그의 색인만 비교합니다</h3><span class="severity critical">매우 위험</span></div><p>길이는 길지만 임기가 오래된 로그가 더 최신인 것은 아닙니다. 마지막 임기를 먼저 비교하고 임기가 같을 때만 색인을 비교하세요.</p></article>
+          <article class="pitfall" data-search="random timeout election synchronized split vote 무작위"><div class="pitfall-top"><h3>모든 노드에 고정된 선거 대기 시간을 씁니다</h3><span class="severity">위험</span></div><p>노드들이 계속 동시에 후보가 되어 표가 갈릴 수 있습니다. 새 선거마다 범위 안에서 대기 시간을 다시 무작위로 뽑으세요.</p></article>
+          <article class="pitfall" data-search="read stale leader readindex lease 읽기"><div class="pitfall-top"><h3>리더 상태만 보고 읽기를 성공시킵니다</h3><span class="severity critical">매우 위험</span></div><p>고립된 옛 리더가 오래된 값을 반환할 수 있습니다. 현재 임기의 커밋과 과반 확인을 거치거나 읽기를 로그에 넣으세요.</p></article>
+          <article class="pitfall" data-search="client retry duplicate sequence idempotent 재시도 중복"><div class="pitfall-top"><h3>재시도한 요청을 새 명령으로 적용합니다</h3><span class="severity">위험</span></div><p>응답이 유실되면 클라이언트는 같은 요청을 다시 보냅니다. 클라이언트 ID와 순번, 이전 결과를 저장해 상태 변화를 한 번만 일으키세요.</p></article>
+          <article class="pitfall" data-search="snapshot compact atomic suffix boundary index term 스냅샷"><div class="pitfall-top"><h3>스냅샷 저장이 끝나기 전에 로그를 지웁니다</h3><span class="severity critical">매우 위험</span></div><p>도중에 종료되면 스냅샷과 로그를 모두 잃을 수 있습니다. 임시 파일 기록, 동기화, 원자적 교체가 끝난 뒤에만 로그를 정리하세요.</p></article>
+          <article class="pitfall" data-search="membership joint consensus quorum config 멤버"><div class="pitfall-top"><h3>노드 구성을 한 번에 교체합니다</h3><span class="severity critical">매우 위험</span></div><p>기존 구성과 새 구성에서 서로 다른 두 과반이 생길 수 있습니다. 공동 합의 단계에서 두 구성의 과반을 각각 요구하세요.</p></article>
+          <article class="pitfall" data-search="podman machine multiple vm active 네트워크 실험"><div class="pitfall-top"><h3>Podman machine 세 대를 동시에 실행하려고 합니다</h3><span class="severity">환경</span></div><p>공식 명령은 관리형 VM을 한 번에 한 대만 실행하도록 제한합니다. 한 machine 안에 컨테이너 세 개를 띄우거나 독립 Linux VM 세 대를 사용하세요.</p></article>
+        </div>
+      </section>
+
+      <section id="sources">
+        <div class="section-head">
+          <span class="section-index">근거 자료</span>
+          <h2>구현 중에는 원문을 함께 펼쳐 두세요</h2>
+          <p class="section-deck">이 문서는 구현 순서를 안내하지만 최종 기준은 Raft 논문의 Figure 2입니다. 이해가 어긋난 것 같으면 아래 원문과 테스트가 실제로 요구하는 조건으로 돌아가세요.</p>
+        </div>
+        <ul class="source-list">
+          <li><div class="source-kind">가장 먼저 볼 자료</div><div><a href="https://raft.github.io/raft.pdf">In Search of an Understandable Consensus Algorithm (Extended Version)</a><p>Figure 2에는 상태와 RPC 처리 규칙이, Figure 3에는 안전성 조건이 정리되어 있습니다. §5는 선거와 로그 복제, §6은 멤버 변경, §7은 스냅샷, §8은 클라이언트 동작을 설명합니다.</p></div></li>
+          <li><div class="source-kind">공식 자료 모음</div><div><a href="https://raft.github.io/">The Raft Consensus Algorithm</a><p>논문, 박사 학위 논문, TLA+ 명세, 시각화 자료로 이어지는 공식 링크를 모아 둔 곳입니다.</p></div></li>
+          <li><div class="source-kind">형식 명세</div><div><a href="https://github.com/ongardie/raft.tla">Raft TLA+ specification</a><p>선거와 로그 복제, 커밋, 재시작, 불안정한 네트워크를 상태 전이로 확인할 수 있습니다.</p></div></li>
+          <li><div class="source-kind">구현 실수 해설</div><div><a href="https://thesquareplanet.com/blog/students-guide-to-raft/">Students’ Guide to Raft</a><p>타이머를 다시 시작하는 시점, 하트비트 처리, 늦은 응답, 적용 루프처럼 실제 구현에서 자주 틀리는 부분을 자세히 설명합니다.</p></div></li>
+          <li><div class="source-kind">Go 구현 참고</div><div><a href="https://github.com/etcd-io/raft">etcd-io/raft</a><p>저장 완료와 메시지 발행 순서, 복제 진척도, 사전 투표, 현재 임기 커밋 규칙을 코드와 테스트로 확인할 수 있습니다. 구조를 그대로 복사하기보다 불변식과 테스트 사례를 참고하세요.</p></div></li>
+          <li><div class="source-kind">선형화 가능성 검사</div><div><a href="https://github.com/anishathalye/porcupine">Porcupine</a><p>Go로 순차 상태 머신 모델을 정의하고 동시 요청 기록이 그 모델과 일치하는지 검사합니다. 실패 기록을 HTML로 시각화할 수도 있습니다.</p></div></li>
+          <li><div class="source-kind">Podman 공식 문서</div><div><a href="https://docs.podman.io/en/latest/markdown/podman-machine-start.1.html">machine start</a> · <a href="https://docs.podman.io/en/latest/markdown/podman-machine-init.1.html">machine init</a> · <a href="https://docs.podman.io/en/latest/markdown/podman-system-connection-list.1.html">connection list</a><p>관리형 VM 동시 실행 제한과 machine 자원 설정, 원격 연결 정보를 확인할 수 있습니다.</p></div></li>
+        </ul>
+      </section>
+    </main>
+  </div>
+
+  <footer><div class="shell">Go로 직접 만드는 Raft · 고정된 3노드 구현부터 장애 실험까지 · 검증 개정일 2026-09-10 · 실제 동작은 공식 명세와 반복 가능한 테스트로 확인하세요.</div></footer>
+
+  <script>
+    const $ = (selector, root = document) => root.querySelector(selector);
+    const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
+
+    function safeGet(key) { try { return localStorage.getItem(key); } catch { return null; } }
+    function safeSet(key, value) { try { localStorage.setItem(key, value); } catch {} }
+    function safeRemove(key) { try { localStorage.removeItem(key); } catch {} }
+
+    const themeButton = $("#themeButton");
+    const themeLabels = { system: "테마: 시스템", light: "테마: 밝게", dark: "테마: 어둡게" };
+    let theme = safeGet("raft-guide-theme") || "system";
+    function applyTheme() {
+      if (theme === "system") delete document.documentElement.dataset.theme;
+      else document.documentElement.dataset.theme = theme;
+      themeButton.textContent = themeLabels[theme];
+    }
+    applyTheme();
+    themeButton.addEventListener("click", () => {
+      theme = theme === "system" ? "light" : theme === "light" ? "dark" : "system";
+      if (theme === "system") safeRemove("raft-guide-theme"); else safeSet("raft-guide-theme", theme);
+      applyTheme();
+    });
+
+    const entry = (i, t, state, cmd) => ({ i, t, state, cmd });
+    const node = (id, role, term, log = [], commit = 0, applied = commit, online = true) => ({ id, role, term, log, commit, applied, online });
+    const baseLog4 = [entry(1,1,"committed","SET a=1"), entry(2,2,"committed","SET b=2"), entry(3,3,"committed","SET c=3"), entry(4,4,"committed","SET d=4")];
+    const scenarios = {
+      write: [
+        { title:"처음에는 모두 팔로워입니다", note:"각 노드는 서로 다른 선거 대기 시간을 뽑고 리더의 연락을 기다립니다.", event:"아직 오간 메시지가 없습니다. 각 노드의 선거 타이머가 흐르고 있습니다.", nodes:[node("n1","follower",0),node("n2","follower",0),node("n3","follower",0)] },
+        { title:"n1이 먼저 선거를 시작합니다", note:"n1의 대기 시간이 먼저 끝났습니다. n1은 임기를 1로 올리고 자신에게 투표한 뒤 다른 두 노드에 표를 요청합니다.", event:"n1 → n2, n3: RequestVote(term=1, last=0:0)", messages:[{from:"n1",to:"n2",label:"투표 요청"},{from:"n1",to:"n3",label:"투표 요청"}], nodes:[node("n1","candidate",1),node("n2","follower",1),node("n3","follower",1)] },
+        { title:"n1이 과반의 표를 얻어 리더가 됩니다", note:"n1은 자기 표와 n2의 표를 합쳐 두 표를 얻었습니다. 세 노드 중 두 노드의 표를 얻었으므로 리더가 되고, 즉시 하트비트를 보냅니다.", event:"n2 → n1: vote=true · n1이 2/3 표를 얻었습니다.", messages:[{from:"n2",to:"n1",label:"찬성"},{from:"n1",to:"n3",label:"하트비트"}], nodes:[node("n1","leader",1),node("n2","follower",1),node("n3","follower",1)] },
+        { title:"리더가 명령을 자기 로그에 먼저 기록합니다", note:"n1은 색인 1, 임기 1인 항목을 자기 로그에 기록하고 디스크 동기화를 마칩니다. 아직 다른 노드에는 복제되지 않았으므로 클라이언트에게 성공을 알리면 안 됩니다.", event:"클라이언트 → n1: SET x=1 · n1의 저장은 끝났지만 아직 커밋되지 않았습니다.", nodes:[node("n1","leader",1,[entry(1,1,"local","SET x=1")]),node("n2","follower",1),node("n3","follower",1)] },
+        { title:"두 번째 노드가 저장하면 커밋할 수 있습니다", note:"n2가 항목을 저장하고 성공으로 응답했습니다. 이제 n1과 n2가 같은 항목을 가지고 있고, 이 항목은 현재 임기에 만들어졌으므로 n1은 커밋 위치를 1로 올립니다.", event:"n2 → n1: success(match=1) · 과반 2/3에 복제되어 commitIndex가 1이 됩니다.", messages:[{from:"n1",to:"n2",label:"항목 1:1"},{from:"n2",to:"n1",label:"저장 완료"}], nodes:[node("n1","leader",1,[entry(1,1,"committed","SET x=1")],1),node("n2","follower",1,[entry(1,1,"stored","SET x=1")]),node("n3","follower",1)] },
+        { title:"리더가 커밋 사실을 알리고 모두가 명령을 적용합니다", note:"다음 하트비트에는 커밋 위치 1이 들어갑니다. n2와 n3도 이 사실을 알게 되고 색인 1의 명령을 상태 머신에 적용합니다.", event:"n1 → n2, n3: AppendEntries(leaderCommit=1)", messages:[{from:"n1",to:"n2",label:"커밋 1"},{from:"n1",to:"n3",label:"항목과 커밋"}], nodes:[node("n1","leader",1,[entry(1,1,"committed","SET x=1")],1),node("n2","follower",1,[entry(1,1,"committed","SET x=1")],1),node("n3","follower",1,[entry(1,1,"committed","SET x=1")],1)] }
+      ],
+      partition: [
+        { title:"임기 4에서 클러스터가 정상적으로 동작하고 있습니다", note:"n1이 리더이며 색인 1부터 4까지의 로그가 모든 노드에서 커밋되고 적용되었습니다.", event:"세 노드가 서로 하트비트를 주고받고 있습니다.", nodes:[node("n1","leader",4,baseLog4,4),node("n2","follower",4,baseLog4,4),node("n3","follower",4,baseLog4,4)] },
+        { title:"리더 n1이 다른 두 노드와 단절됩니다", note:"n1은 아직 자신이 리더라고 생각하지만 과반과 연락할 수 없습니다. 새 명령을 자기 로그에 적을 수는 있어도 클라이언트에게 성공을 알릴 수는 없습니다.", event:"n1과 n2·n3 사이의 메시지가 모두 버려집니다. SET z=old는 커밋되지 않습니다.", partition:true, nodes:[node("n1","leader",4,[...baseLog4,entry(5,4,"local","SET z=old")],4),node("n2","follower",4,baseLog4,4),node("n3","follower",4,baseLog4,4)] },
+        { title:"연결된 두 노드가 새 선거를 시작합니다", note:"n2의 대기 시간이 끝나 임기 5의 후보가 됩니다. n3가 표를 주면 두 노드는 과반을 이루지만, 고립된 n1은 여전히 임기 4에 머뭅니다.", event:"n2와 n3가 임기 5에서 과반 2/3을 이룹니다.", partition:true, messages:[{from:"n2",to:"n3",label:"투표 요청"},{from:"n3",to:"n2",label:"찬성"}], nodes:[node("n1","leader",4,[...baseLog4,entry(5,4,"local","SET z=old")],4),node("n2","candidate",5,baseLog4,4),node("n3","follower",5,baseLog4,4)] },
+        { title:"n2가 임기 5의 새 리더가 됩니다", note:"n2는 현재 임기의 빈 명령을 색인 5에 추가하고 n3에 복제합니다. 두 노드에 복제되면 색인 5까지 커밋할 수 있습니다.", event:"n2 → n3: AppendEntries(entry=5:5 NOOP) · 두 노드에서 저장이 끝났습니다.", partition:true, messages:[{from:"n2",to:"n3",label:"5:5 빈 명령"},{from:"n3",to:"n2",label:"저장 완료"}], nodes:[node("n1","leader",4,[...baseLog4,entry(5,4,"local","SET z=old")],4),node("n2","leader",5,[...baseLog4,entry(5,5,"committed","NOOP")],5),node("n3","follower",5,[...baseLog4,entry(5,5,"committed","NOOP")],5)] },
+        { title:"연결이 복구되면 옛 리더가 팔로워로 돌아갑니다", note:"n1은 임기 5가 담긴 요청을 받습니다. 자신의 임기를 5로 저장하고 팔로워가 됩니다. n1의 색인 5 항목은 커밋되지 않았으므로 새 리더의 로그에 맞추어 고칠 수 있습니다.", event:"n2 → n1: AppendEntries(term=5, prev=4:4, entry=5:5)", messages:[{from:"n2",to:"n1",label:"더 큰 임기"}], nodes:[node("n1","follower",5,[...baseLog4,entry(5,4,"conflict","SET z=old")],4),node("n2","leader",5,[...baseLog4,entry(5,5,"committed","NOOP")],5),node("n3","follower",5,[...baseLog4,entry(5,5,"committed","NOOP")],5)] },
+        { title:"커밋되지 않은 충돌 로그만 교정됩니다", note:"n1은 색인 5에서 임기가 다르다는 사실을 발견합니다. 색인 5부터 뒤를 지우고 새 리더의 5:5 항목을 저장합니다. 이미 커밋된 색인 1부터 4까지는 건드리지 않습니다.", event:"n1이 색인 5부터 자른 뒤 5:5를 기록하고 성공으로 응답합니다.", messages:[{from:"n1",to:"n2",label:"교정 완료"}], nodes:[node("n1","follower",5,[...baseLog4,entry(5,5,"committed","NOOP")],5),node("n2","leader",5,[...baseLog4,entry(5,5,"committed","NOOP")],5),node("n3","follower",5,[...baseLog4,entry(5,5,"committed","NOOP")],5)] }
+      ],
+      oldterm: [
+        { title:"이전 임기의 항목이 두 노드에 저장되어 있습니다", note:"임기 2의 리더 n1이 색인 3의 항목을 n2까지 복제했지만, 커밋 사실을 알리기 전에 중단되었습니다. 두 노드에 저장되어 있어도 아직 커밋된 것은 아닙니다.", event:"색인 3, 임기 2의 항목은 n1과 n2에 저장되어 있지만 commitIndex는 2입니다.", nodes:[node("n1","leader",2,[entry(1,1,"committed","A"),entry(2,1,"committed","B"),entry(3,2,"stored","C")],2),node("n2","follower",2,[entry(1,1,"committed","A"),entry(2,1,"committed","B"),entry(3,2,"stored","C")],2),node("n3","follower",2,[entry(1,1,"committed","A"),entry(2,1,"committed","B")],2)] },
+        { title:"n2가 임기 3의 새 리더가 됩니다", note:"n2는 최신 로그를 가지고 있으므로 n3의 표를 얻을 수 있습니다. 하지만 색인 3은 이전 임기에 만들어졌으므로, 두 노드에 있다는 이유만으로 직접 커밋할 수는 없습니다.", event:"n2가 임기 3의 리더가 되었지만 색인 3의 커밋 여부는 그대로입니다.", nodes:[node("n1","follower",2,[entry(1,1,"committed","A"),entry(2,1,"committed","B"),entry(3,2,"stored","C")],2,2,false),node("n2","leader",3,[entry(1,1,"committed","A"),entry(2,1,"committed","B"),entry(3,2,"stored","C")],2),node("n3","follower",3,[entry(1,1,"committed","A"),entry(2,1,"committed","B")],2)] },
+        { title:"새 리더가 현재 임기의 빈 명령을 추가합니다", note:"n2는 색인 4, 임기 3인 빈 명령을 자기 로그에 기록하고 n3로 보냅니다. n3는 빠져 있던 3:2와 새 4:3을 함께 받습니다.", event:"n2 → n3: AppendEntries(prev=2:1, entries=[3:2, 4:3])", messages:[{from:"n2",to:"n3",label:"3:2와 4:3"}], nodes:[node("n1","follower",2,[entry(1,1,"committed","A"),entry(2,1,"committed","B"),entry(3,2,"stored","C")],2,2,false),node("n2","leader",3,[entry(1,1,"committed","A"),entry(2,1,"committed","B"),entry(3,2,"stored","C"),entry(4,3,"local","NOOP")],2),node("n3","follower",3,[entry(1,1,"committed","A"),entry(2,1,"committed","B"),entry(3,2,"stored","C"),entry(4,3,"stored","NOOP")],2)] },
+        { title:"현재 임기의 항목이 커밋되면서 앞 항목도 함께 커밋됩니다", note:"현재 임기에 만든 4:3이 과반에 복제되었으므로 n2는 색인 4까지 커밋합니다. 로그 앞부분이 이어져 있으므로 그 앞의 3:2도 이때 함께 커밋됩니다.", event:"과반의 matchIndex가 4 이상이고 log[4].term이 현재 임기 3과 같으므로 commitIndex가 4가 됩니다.", messages:[{from:"n3",to:"n2",label:"색인 4 저장 완료"}], nodes:[node("n1","follower",2,[entry(1,1,"committed","A"),entry(2,1,"committed","B"),entry(3,2,"stored","C")],2,2,false),node("n2","leader",3,[entry(1,1,"committed","A"),entry(2,1,"committed","B"),entry(3,2,"committed","C"),entry(4,3,"committed","NOOP")],4),node("n3","follower",3,[entry(1,1,"committed","A"),entry(2,1,"committed","B"),entry(3,2,"committed","C"),entry(4,3,"committed","NOOP")],4)] }
+      ],
+      split: [
+        { title:"여러 노드의 선거 대기 시간이 비슷하게 끝납니다", note:"세 노드가 거의 동시에 후보가 되고 각자 자신에게 표를 줍니다.", event:"n1, n2, n3가 임기 8의 후보가 되어 각각 한 표를 가집니다.", nodes:[node("n1","candidate",8),node("n2","candidate",8),node("n3","candidate",8)] },
+        { title:"표가 갈려 아무도 리더가 되지 못합니다", note:"각 후보는 자기 표 하나만 가지고 있어 필요한 두 표를 얻지 못했습니다. 리더는 없지만 서로 모순되는 결정을 내린 노드도 없으므로 안전성은 유지됩니다.", event:"n1=1표, n2=1표, n3=1표입니다. 과반을 얻은 후보가 없습니다.", messages:[{from:"n1",to:"n2",label:"투표 요청"},{from:"n2",to:"n3",label:"투표 요청"},{from:"n3",to:"n1",label:"투표 요청"}], nodes:[node("n1","candidate",8),node("n2","candidate",8),node("n3","candidate",8)] },
+        { title:"새 선거에서는 대기 시간을 다시 뽑습니다", note:"이번에는 n3의 대기 시간이 먼저 끝납니다. n3가 임기 9를 시작하고 다른 두 노드에 표를 요청합니다.", event:"n3가 먼저 임기 9의 RequestVote를 보냅니다.", messages:[{from:"n3",to:"n1",label:"임기 9"},{from:"n3",to:"n2",label:"임기 9"}], nodes:[node("n1","follower",9),node("n2","follower",9),node("n3","candidate",9)] },
+        { title:"n3가 임기 9의 리더가 됩니다", note:"n3는 자기 표와 n1의 표를 얻어 필요한 두 표를 채웠습니다. 대기 시간이 매번 달라지므로 같은 표 갈림이 계속 반복되지 않습니다.", event:"n1 → n3: vote=true · n3가 과반 2/3의 표를 얻었습니다.", messages:[{from:"n1",to:"n3",label:"찬성"}], nodes:[node("n1","follower",9),node("n2","follower",9),node("n3","leader",9)] }
+      ]
+    };
+
+    const positions = { n1:[450,78], n2:[225,282], n3:[675,282] };
+    const identityClass = { n1:"node1", n2:"node2", n3:"node3" };
+    const roleLetter = { leader:"L", candidate:"C", follower:"F" };
+    const roleName = { leader:"리더", candidate:"후보", follower:"팔로워" };
+    let currentScenario = "write";
+    let currentFrame = 0;
+    let playTimer = null;
+
+    function escapeHTML(value) { return String(value).replace(/[&<>'"]/g, ch => ({"&":"&amp;","<":"&lt;",">":"&gt;","'":"&#39;",'"':"&quot;"}[ch])); }
+    function lineBetween(a, b) {
+      const [x1,y1] = positions[a], [x2,y2] = positions[b];
+      const dx=x2-x1, dy=y2-y1, len=Math.hypot(dx,dy), ux=dx/len, uy=dy/len;
+      return [x1+ux*92,y1+uy*60,x2-ux*92,y2-uy*60];
+    }
+    function logLabel(log) { return log.length ? log.map(e => `${e.i}:${e.t}`).join(" · ") : "∅"; }
+    function renderCluster() {
+      const frames = scenarios[currentScenario];
+      const frame = frames[currentFrame];
+      $("#frameTitle").textContent = frame.title;
+      $("#frameNote").textContent = frame.note;
+      $("#eventText").textContent = frame.event;
+      $("#frameCounter").textContent = `${currentFrame + 1} / ${frames.length} 단계`;
+      $("#prevStep").disabled = currentFrame === 0;
+      $("#nextStep").disabled = currentFrame === frames.length - 1;
+
+      const svg = $("#clusterSvg");
+      let out = `<defs><marker id="arrow" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0 0 L9 4.5 L0 9 Z" fill="var(--wire)"></path></marker></defs>`;
+      [["n1","n2"],["n1","n3"],["n2","n3"]].forEach(([a,b]) => { const [x1,y1,x2,y2]=lineBetween(a,b); out += `<line class="link" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"></line>`; });
+      if (frame.partition) out += `<line class="partition" x1="70" y1="180" x2="830" y2="180"></line><text x="450" y="169" text-anchor="middle" class="svg-mono" font-size="11">PARTITION · messages dropped</text>`;
+      (frame.messages || []).forEach((m, idx) => {
+        const [x1,y1,x2,y2]=lineBetween(m.from,m.to); const mx=(x1+x2)/2, my=(y1+y2)/2-8-(idx%2)*12;
+        out += `<g><title>${escapeHTML(m.from)} to ${escapeHTML(m.to)}: ${escapeHTML(m.label)}</title><line class="message ${m.stale?"stale":""}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"></line><rect x="${mx-42}" y="${my-13}" width="84" height="20" fill="var(--surface)" stroke="var(--line)"></rect><text x="${mx}" y="${my+1}" text-anchor="middle" class="svg-mono" font-size="10">${escapeHTML(m.label)}</text></g>`;
+      });
+      frame.nodes.forEach(n => {
+        const [x,y]=positions[n.id]; const x0=x-92, y0=y-58; const roleClass=`role-${n.role}`;
+        out += `<g class="${n.online ? "" : "node-off"}"><title>${n.id}: ${roleName[n.role]}, 임기 ${n.term}, 커밋 ${n.commit}</title><rect class="node-box" x="${x0}" y="${y0}" width="184" height="116" rx="5"></rect><rect class="${roleClass}" x="${x0}" y="${y0}" width="7" height="116"></rect><circle class="${identityClass[n.id]}" cx="${x0+28}" cy="${y0+26}" r="12"></circle><text x="${x0+28}" y="${y0+30}" text-anchor="middle" fill="#fff" font-size="10" font-weight="800">${n.id.slice(1)}</text><text x="${x0+49}" y="${y0+30}" font-weight="800">${n.id} · ${roleLetter[n.role]}</text><text x="${x0+16}" y="${y0+57}" class="svg-mono" font-size="11">임기 ${n.term}  커밋 ${n.commit}  적용 ${n.applied}</text><text x="${x0+16}" y="${y0+79}" class="svg-mono" font-size="10">로그 ${escapeHTML(logLabel(n.log))}</text><text x="${x0+16}" y="${y0+101}" class="svg-muted" font-size="10">${n.online ? roleName[n.role] : "중단됨"}</text></g>`;
+      });
+      svg.innerHTML = out;
+      $("#stateTable").innerHTML = frame.nodes.map(n => `<tr><td><b>${n.id}</b></td><td>${roleName[n.role]}</td><td class="num">${n.term}</td><td><code>${escapeHTML(logLabel(n.log))}</code></td><td class="num">${n.commit}</td><td class="num">${n.applied}</td><td>${n.online ? "실행 중" : "중단됨"}</td></tr>`).join("");
+    }
+    function setScenario(name) {
+      currentScenario = name; currentFrame = 0; stopPlay();
+      $$(".scenario-button").forEach(btn => btn.setAttribute("aria-selected", String(btn.dataset.scenario === name)));
+      renderCluster();
+    }
+    function stopPlay() { if (playTimer) clearInterval(playTimer); playTimer=null; $("#playStep").setAttribute("aria-pressed","false"); $("#playStep").textContent="자동 재생"; }
+    $$(".scenario-button").forEach(btn => btn.addEventListener("click", () => setScenario(btn.dataset.scenario)));
+    $("#prevStep").addEventListener("click", () => { if(currentFrame>0){currentFrame--;renderCluster();} });
+    $("#nextStep").addEventListener("click", () => { if(currentFrame<scenarios[currentScenario].length-1){currentFrame++;renderCluster();} });
+    $("#playStep").addEventListener("click", () => {
+      if (playTimer) { stopPlay(); return; }
+      if (currentFrame === scenarios[currentScenario].length-1) currentFrame=0;
+      $("#playStep").setAttribute("aria-pressed","true"); $("#playStep").textContent="정지"; renderCluster();
+      playTimer=setInterval(() => { if(currentFrame>=scenarios[currentScenario].length-1){stopPlay();return;} currentFrame++;renderCluster(); }, 1800);
+    });
+    renderCluster();
+
+    $$(".copy-button").forEach(button => button.addEventListener("click", async () => {
+      const code = button.closest(".codebox").querySelector("pre").innerText;
+      const before = button.textContent;
+      try { await navigator.clipboard.writeText(code); button.textContent="복사됨"; }
+      catch { button.textContent="복사 실패"; }
+      setTimeout(() => button.textContent=before, 1300);
+    }));
+
+    const checks = $$("[data-check]");
+    function updateChecks() {
+      const done = checks.filter(c => c.checked).length;
+      $("#progressText").textContent=`완료 ${done} / ${checks.length} — 체크 상태는 이 브라우저에만 저장됩니다.`;
+      $("#progressFill").style.width=`${done/checks.length*100}%`;
+    }
+    checks.forEach(check => {
+      check.checked = safeGet(`raft-check-${check.dataset.check}`) === "1";
+      check.addEventListener("change", () => { safeSet(`raft-check-${check.dataset.check}`, check.checked ? "1" : "0"); updateChecks(); });
+    });
+    updateChecks();
+
+    const search = $("#pitfallSearch");
+    const pitfalls = $$(".pitfall");
+    search.addEventListener("input", () => {
+      const q = search.value.trim().toLocaleLowerCase("ko"); let shown=0;
+      pitfalls.forEach(item => { const match=!q || item.textContent.toLocaleLowerCase("ko").includes(q) || item.dataset.search.toLocaleLowerCase("ko").includes(q); item.hidden=!match; if(match) shown++; });
+      $("#pitfallCount").textContent=`${shown} / ${pitfalls.length}`;
+    });
+  </script>
+</body>
+</html>
